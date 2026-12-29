@@ -1,7 +1,7 @@
 local Settings = ...
 	or { Collisions = false, Simulate_Physics_On_LocalPlayer_Only = false, ForceAllRigs = false, Only_Others = false }
 
-warn("[BB] build 2026-12-29-v23 exact-butt-align nut-on-target voice")
+warn("[BB] build 2026-12-29-v24 rigfix nut-surface bj-mouth fx-shake")
 -- ForceAllRigs is basically forcing the changes on all humanoids that it finds
 
 --[[
@@ -155,12 +155,6 @@ local function ApplyRig(Model, R6)
 		local profile = getBodyProfile(Model)
 		ApplyBodyProfile(NewParts, profile)
 	end)
-	pcall(function()
-		NewParts.LeftCHK = NewParts.Torso.Model.LeftCHK
-		NewParts.RightCHK = NewParts.Torso.Model.RightCHK
-		NewParts.BRSTVisual = NewParts.Torso:FindFirstChild("BRSTVisual", true)
-	end)
-
 	-- added stuff. (Ukiyo)
 	Model.ChildAdded:Connect(function(child)
 		if child:IsA("Clothing") and NewModel.Parent then
@@ -174,6 +168,11 @@ local function ApplyRig(Model, R6)
 	end
 	NewParts.BJJ = NewParts.Torso.BUJ.BJJ
 	NewParts.BJ = NewParts.Torso.BTJ.BJ
+	pcall(function()
+		NewParts.LeftCHK = NewParts.Torso.Model.LeftCHK
+		NewParts.RightCHK = NewParts.Torso.Model.RightCHK
+		NewParts.BRSTVisual = NewParts.Torso:FindFirstChild("BRSTVisual", true)
+	end)
 	Protect(NewModel)
 	NewModel.Parent = Model
 	return NewParts, NewModel
@@ -1704,6 +1703,13 @@ local function StopMotion()
 			end)
 		end
 	end
+	if m.FX then
+		for _, fx in ipairs(m.FX) do
+			if fx then
+				fx:Destroy()
+			end
+		end
+	end
 	restorePartState(m.LocalParts)
 	restorePartState(m.TargetParts)
 end
@@ -1762,10 +1768,19 @@ local function StartMotion(kind, targetModel, targetRecord)
 			buttLocal = targetHRP.CFrame:PointToObjectSpace(bw)
 		end
 	end
+	local pelvisLocal = Vector3.zero
+	local pelvisSize = Vector3.new(2, 2, 1)
 	if extra and extra.Pelvis then
 		local pel = extra.Pelvis
-		shaftReach = (pel.Size.Z * 0.5 - 0.06) + 1.05
+		pelvisLocal = localRoot.CFrame:PointToObjectSpace(pel.Position)
+		pelvisSize = pel.Size
+		shaftReach = (pel.Size.Z * 0.5 - 0.06) + 1.05 + math.abs(pelvisLocal.Z)
 		shaftDrop = pel.Size.Y * 0.55
+	end
+	local headLocal = Vector3.new(0, 1.5, 0)
+	local tHead = targetModel:FindFirstChild("Head")
+	if tHead and tHead:IsA("BasePart") then
+		headLocal = targetHRP.CFrame:PointToObjectSpace(tHead.Position)
 	end
 	local motion = {
 		Kind = kind,
@@ -1774,6 +1789,9 @@ local function StartMotion(kind, targetModel, targetRecord)
 		ButtLocal = buttLocal,
 		ShaftReach = shaftReach,
 		ShaftDrop = shaftDrop,
+		PelvisLocal = pelvisLocal,
+		PelvisSize = pelvisSize,
+		HeadLocal = headLocal,
 		LocalRoot = localRoot,
 		LocalHumanoid = localHum,
 		OldWalkSpeed = localHum.WalkSpeed,
@@ -1799,6 +1817,21 @@ local function StartMotion(kind, targetModel, targetRecord)
 		TargetAnimator = targetAnim and { Anim = targetAnim, Parent = targetAnim.Parent } or nil,
 	}
 	ActiveMotion = motion
+	pcall(function()
+		local lighting = game:GetService("Lighting")
+		local cc = Instance.new("ColorCorrectionEffect")
+		cc.Name = "BBFX"
+		cc.Saturation = 0.18
+		cc.Contrast = 0.1
+		cc.Brightness = 0.02
+		cc.TintColor = Color3.fromRGB(255, 244, 246)
+		cc.Parent = lighting
+		local blur = Instance.new("BlurEffect")
+		blur.Name = "BBFX"
+		blur.Size = 1.6
+		blur.Parent = lighting
+		motion.FX = { cc, blur }
+	end)
 	if localAnim then
 		pcall(function()
 			localAnim.Parent = nil
@@ -1863,7 +1896,7 @@ local function ToggleMotion(kind)
 	end
 end
 
-local function spawnNutSplat(target, worldPos, record)
+local function spawnNutSplat(target, worldPos, record, origin)
 	local best, bestDist = nil, 9
 	for _, d in ipairs(target:GetDescendants()) do
 		if d:IsA("BasePart") and d.Name ~= "HumanoidRootPart" then
@@ -1876,25 +1909,30 @@ local function spawnNutSplat(target, worldPos, record)
 	if not best then
 		return
 	end
+	local dir = (origin or worldPos) - best.Position
+	if dir.Magnitude < 0.01 then
+		dir = worldPos - best.Position
+	end
+	if dir.Magnitude < 0.01 then
+		dir = Vector3.new(0, 1, 0)
+	end
+	dir = dir.Unit
+	local radius = math.max(best.Size.X, best.Size.Y, best.Size.Z) * 0.5
+	local surfacePos = best.Position + dir * (radius + 0.05)
 	local splat = Instance.new("Part")
 	splat.Name = "NutMark"
 	splat.Shape = Enum.PartType.Ball
-	splat.Size = Vector3.new(0.16 + math.random() * 0.18, 0.16 + math.random() * 0.18, 0.06 + math.random() * 0.04)
+	splat.Size = Vector3.new(0.16 + math.random() * 0.2, 0.16 + math.random() * 0.2, 0.06 + math.random() * 0.05)
 	splat.Color = Color3.fromRGB(246, 247, 252)
 	splat.Material = Enum.Material.SmoothPlastic
-	splat.Transparency = 0.03
+	splat.Transparency = 0.02
 	splat.CanCollide = false
 	splat.CanTouch = false
 	splat.CanQuery = false
 	splat.Massless = true
 	splat.Anchored = false
 	splat.Parent = best
-	local dir = worldPos - best.Position
-	if dir.Magnitude < 0.01 then
-		dir = Vector3.new(0, 1, 0)
-	end
-	dir = dir.Unit
-	splat.CFrame = CFrame.lookAt(best.Position + dir * 0.12, best.Position + dir * 2)
+	splat.CFrame = CFrame.lookAt(surfacePos, surfacePos + dir)
 	local weld = Instance.new("WeldConstraint")
 	weld.Part0 = splat
 	weld.Part1 = best
@@ -1969,7 +2007,7 @@ local function NutOnTarget(state, motion)
 				RunService.Heartbeat:Wait()
 			end
 			if streak.Parent then
-				spawnNutSplat(target, targetPoint, record)
+				spawnNutSplat(target, targetPoint, record, origin)
 				streak:Destroy()
 			end
 		end)
@@ -2066,6 +2104,17 @@ RunService:BindToRenderStep("BBMotion", Enum.RenderPriority.Last.Value, function
 	local side = Vector3.new(-H.Z, 0, H.X)
 	local up = Vector3.new(0, 1, 0)
 
+	local cam = workspace.CurrentCamera
+	if cam then
+		local shake = m.Kind == "blowjob" and 0.004 or 0.008
+		cam.CFrame = cam.CFrame
+			* CFrame.Angles(
+				math.sin(t * 5.2) * shake,
+				math.cos(t * 6.8) * shake * 0.6,
+				math.sin(t * 3.8) * shake * 0.5
+			)
+	end
+
 	if Settings.SexSounds ~= false then
 		if not m.NextVoice then
 			m.NextVoice = os.clock() + 0.5
@@ -2145,11 +2194,22 @@ RunService:BindToRenderStep("BBMotion", Enum.RenderPriority.Last.Value, function
 		if MotionDrive then
 			MotionDrive.Thrust = bob * 0.35
 		end
-		local push = 0.4 * suck
-		local targetPos = anchor + H * (3.03 - push) + Vector3.new(0, 1.58, 0)
-		m.TargetHRP.CFrame = CFrame.lookAt(targetPos, targetPos - H) * CFrame.Angles(-0.85 - bob * 0.06, 0, 0)
-		local localPos = anchor + H * 0.12 + Vector3.new(0, 3.02 + bob * 0.02, 0)
-		m.LocalRoot.CFrame = CFrame.lookAt(localPos, localPos + H)
+		local standH = m.StandHeight or 3.0
+		local localPos = anchor + H * 0.12 + Vector3.new(0, standH + bob * 0.02, 0)
+		local rootCF = CFrame.lookAt(localPos, localPos + H)
+		m.LocalRoot.CFrame = rootCF
+		local pelvisLocal = m.PelvisLocal or Vector3.zero
+		local pelvisSize = m.PelvisSize or Vector3.new(2, 2, 1)
+		local baseOffset = pelvisLocal + Vector3.new(0, -pelvisSize.Y * 0.55, -(pelvisSize.Z * 0.5 - 0.06))
+		local baseWorld = localPos + rootCF:VectorToWorldSpace(baseOffset)
+		local tipWorld = baseWorld + H * 1.05
+		local push = 0.35 * suck
+		local desiredHeadCenter = tipWorld + H * (0.38 - push)
+		local pitchVal = 0.62 + bob * 0.05
+		local targetRot = CFrame.lookAt(Vector3.zero, -H) * CFrame.Angles(-pitchVal, 0, 0)
+		local headWorldOffset = targetRot:VectorToWorldSpace(m.HeadLocal or Vector3.new(0, 1.5, 0))
+		local targetPos = desiredHeadCenter - headWorldOffset
+		m.TargetHRP.CFrame = CFrame.new(targetPos) * targetRot
 
 		setJoint(m.TargetJoints, "LeftHip", CFrame.Angles(1.35, 0, -0.15))
 		setJoint(m.TargetJoints, "RightHip", CFrame.Angles(1.35, 0, 0.15))
