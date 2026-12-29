@@ -1,7 +1,7 @@
 local Settings = ...
 	or { Collisions = false, Simulate_Physics_On_LocalPlayer_Only = false, ForceAllRigs = false, Only_Others = false }
 
-warn("[BB] build 2026-12-29-v9 cylinder-nut r15-scale perpool")
+warn("[BB] build 2026-12-29-v10 thin-nut stroke-pull r15-scale perpool")
 -- ForceAllRigs is basically forcing the changes on all humanoids that it finds
 
 --[[
@@ -655,17 +655,19 @@ local function AddExtra(Model)
 		local s = t * t * (3 - 2 * t)
 		local strokeWave = state.Stroking and math.sin(state.StrokePhase) or 0
 		local strokeSway = state.Stroking and math.cos(state.StrokePhase) or 0
+		local strokeT = state.Stroking and (0.5 - 0.5 * math.cos(state.StrokePhase)) or 0.5
+		local strokePull = state.Stroking and (strokeT - 0.5) * 2 or 0
 		local baseAngle = math.rad(-5 + (state.SmoothBase + 5) * s)
 		local bend = math.rad(-50 + (state.SmoothBend + 50) * s)
-		local length = (0.42 + 0.63 * s) * (1 + 0.18 * strokeWave)
+		local length = (0.42 + 0.63 * s) * (1 + 0.3 * strokePull)
 		local width = 0.17 + 0.12 * s
-		local pitch = baseAngle + math.clamp(state.PitchSpring.Position, -0.5, 0.5) + strokeWave * 0.26
+		local pitch = baseAngle + math.clamp(state.PitchSpring.Position, -0.5, 0.5) - strokePull * 0.18 + strokeWave * 0.08
 		local roll = (math.clamp(state.RollSpring.Position, -0.45, 0.45) + strokeSway * 0.22) * 0.8
 
 		local lenA = length * 0.48
 		local lenB = length * 0.52
 		state.StemA.Size = Vector3.new(width, width, lenA)
-		state.StemAJoint.C0 = CFrame.new(basePoint + Vector3.new(0, 0, -0.15 * strokeWave)) * CFrame.Angles(pitch, 0, roll) * CFrame.new(0, 0, -lenA / 2)
+		state.StemAJoint.C0 = CFrame.new(basePoint + Vector3.new(0, 0, -0.14 * strokePull)) * CFrame.Angles(pitch, 0, roll) * CFrame.new(0, 0, -lenA / 2)
 
 		local widthB = width * 0.95
 		local overlap = width * 0.12
@@ -719,7 +721,6 @@ local function AddExtra(Model)
 
 		local posing = state.Stroking and not state.PantsOn and #state.ArmJoints > 0
 		if posing then
-			local strokeT = 0.5 - 0.5 * math.cos(state.StrokePhase)
 			local startZ = -(front - lenB * 0.35)
 			local endZ = -(front + width * 0.9)
 			local gripZ = startZ + (endZ - startZ) * strokeT
@@ -833,7 +834,7 @@ local function ropeCFrame(pos, dir)
 	if dir.Magnitude < 1e-4 then
 		dir = Vector3.new(0, 0, 1)
 	end
-	return CFrame.lookAt(pos, pos + dir.Unit) * CFrame.Angles(0, math.pi / 2, 0)
+	return CFrame.lookAt(pos, pos + dir.Unit)
 end
 
 local function settleDrop(drop, character)
@@ -940,13 +941,20 @@ local function Nut(state)
 	for i = 1, 18 do
 		local streak = Instance.new("Part")
 		streak.Name = "Stream"
-		streak.Shape = Enum.PartType.Cylinder
-		local thick = 0.08 + math.random() * 0.06
-		local stretch = 1.2 + math.random() * 1.7
-		streak.Size = Vector3.new(stretch, thick, thick)
-		streak.Color = Color3.fromRGB(246, 247, 252)
+		streak.Shape = Enum.PartType.Ball
+		local thick
+		local stretch
+		if i <= 4 then
+			thick = 0.075 + math.random() * 0.025
+			stretch = 1.4 + math.random() * 0.9
+		else
+			thick = 0.04 + math.random() * 0.045
+			stretch = 0.7 + math.random() * 1.1
+		end
+		streak.Size = Vector3.new(thick, thick, stretch)
+		streak.Color = Color3.fromRGB(244, 246, 252)
 		streak.Material = Enum.Material.SmoothPlastic
-		streak.Transparency = 0.02
+		streak.Transparency = 0.06 + math.random() * 0.1
 		streak.CanCollide = false
 		streak.CanTouch = false
 		streak.CanQuery = false
