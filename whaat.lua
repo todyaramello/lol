@@ -1,7 +1,7 @@
 local Settings = ...
 	or { Collisions = false, Simulate_Physics_On_LocalPlayer_Only = false, ForceAllRigs = false, Only_Others = false }
 
-warn("[BB] build 2026-12-29-v10 thin-nut stroke-pull r15-scale perpool")
+warn("[BB] build 2026-12-29-v11 pull-others-pants")
 -- ForceAllRigs is basically forcing the changes on all humanoids that it finds
 
 --[[
@@ -66,7 +66,17 @@ local function DressUp(Model, NewModel)
 
 	for _, desc in ipairs(NewModel:GetDescendants()) do
 		if desc:IsA("Decal") then
-			desc.Texture = (desc.Name == "Shirt" and Shirt or desc.Name == "Pants" and Pants or "")
+			local kind = nil
+			if desc.Name == "Shirt" then
+				kind = "Shirt"
+			elseif desc.Name == "Pants" then
+				kind = "Pants"
+			end
+			if kind then
+				desc:SetAttribute("BB_Cloth", kind)
+				desc:SetAttribute("BB_Template", (kind == "Shirt" and Shirt or Pants) or "")
+			end
+			desc.Texture = (kind == "Shirt" and Shirt or kind == "Pants" and Pants or "")
 		end
 	end
 end
@@ -126,6 +136,7 @@ local function ApplyRig(Model, R6)
 end
 
 local ExtraList = {}
+local CharacterRecords = {}
 local LocalStyle = Settings.Style == "uncut" and "uncut" or "cut"
 local LocalPants = Settings.Pants ~= false
 local TweenService = game:GetService("TweenService")
@@ -377,6 +388,74 @@ local function buildFallingPants(character, pelvis, color)
 	return parts, pivot, clone
 end
 
+local function HideRigPants(rig)
+	for _, desc in ipairs(rig:GetDescendants()) do
+		if desc:IsA("Decal") and desc:GetAttribute("BB_Cloth") == "Pants" then
+			desc.Texture = ""
+		end
+	end
+end
+
+local function PullCharacterPants(model, record)
+	if record.PantsPulled then
+		return
+	end
+	record.PantsPulled = true
+	local template, tint, pantsInstance = getPantsInfo(model)
+	local color = resolvePantsColor(template, tint)
+	local pelvisPart = model:FindFirstChild("LowerTorso") or model:FindFirstChild("Torso")
+	local parts, pivot, clone = {}, nil, nil
+	if pelvisPart and pelvisPart:IsA("BasePart") then
+		parts, pivot, clone = buildFallingPants(model, pelvisPart, color)
+	end
+	if pantsInstance and pantsInstance.Parent == model then
+		pantsInstance:Destroy()
+	end
+	if record.Rig then
+		HideRigPants(record.Rig)
+	end
+	if pivot and #parts > 0 then
+		local endPivot = pivot * CFrame.new(0.08, -4.5, -0.15) * CFrame.Angles(math.rad(15), 0, math.rad(6))
+		local tweenInfo = TweenInfo.new(0.8, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+		for _, part in ipairs(parts) do
+			local relative = pivot:ToObjectSpace(part.CFrame)
+			local target = endPivot * relative
+			TweenService:Create(part, tweenInfo, { CFrame = target }):Play()
+		end
+		if clone then
+			task.delay(0.95, function()
+				if clone then
+					clone:Destroy()
+				end
+			end)
+		end
+	end
+end
+
+local function PullNearestPants()
+	local character = LocalPlayer.Character
+	local root = character and (character:FindFirstChild("HumanoidRootPart") or character:FindFirstChild("UpperTorso") or character:FindFirstChild("Torso"))
+	if not root then
+		return
+	end
+	local bestModel, bestRecord, bestDist = nil, nil, 14
+	for model, record in pairs(CharacterRecords) do
+		if not record.IsLocal and not record.PantsPulled and model.Parent then
+			local part = model:FindFirstChild("HumanoidRootPart") or model:FindFirstChild("UpperTorso") or model:FindFirstChild("Torso")
+			local humanoid = model:FindFirstChildOfClass("Humanoid")
+			if part and humanoid and humanoid.Health > 0 then
+				local dist = (part.Position - root.Position).Magnitude
+				if dist < bestDist then
+					bestModel, bestRecord, bestDist = model, record, dist
+				end
+			end
+		end
+	end
+	if bestModel and bestRecord then
+		PullCharacterPants(bestModel, bestRecord)
+	end
+end
+
 local function AddExtra(Model)
 	if Settings.ShowExtra == false then
 		return
@@ -580,6 +659,7 @@ local function AddExtra(Model)
 	else
 		local pants = Model:FindFirstChildOfClass("Pants")
 		if pants then
+			getPantsInfo(Model)
 			pants:Destroy()
 		end
 	end
@@ -1067,7 +1147,6 @@ local function JigglePhysics(NewParts) -- I've no idea what is happening here (D
 	end)
 end
 
-local CharacterRecords = {}
 local LocalGender = Settings.Gender == "male" and "male" or "female"
 
 local function UpdateCharacter(Model, ApplyPhysics)
@@ -1082,6 +1161,16 @@ local function UpdateCharacter(Model, ApplyPhysics)
 	local wantExtra = record.IsLocal and LocalGender == "male" and Settings.ShowExtra ~= false
 
 	if wantRig and not record.Rig then
+		if not record.IsLocal then
+			local template, tint = getPantsInfo(Model)
+			local waited = 0
+			while not template and waited < 6 do
+				task.wait(0.25)
+				waited = waited + 0.25
+				template, tint = getPantsInfo(Model)
+			end
+			ensurePants(Model, template, tint)
+		end
 		local NewParts, NewModel = ApplyRig(Model, record.R6)
 		record.Rig = NewModel
 		record.RigParts = NewParts
@@ -1213,6 +1302,7 @@ local PantsKey = parseKey("PantsKey", Enum.KeyCode.P)
 local StrokeKey = parseKey("StrokeKey", Enum.KeyCode.J)
 local PoseKey = parseKey("PoseKey", Enum.KeyCode.H)
 local NutKey = parseKey("NutKey", Enum.KeyCode.N)
+local PullKey = parseKey("PullKey", Enum.KeyCode.E)
 
 UserInputService.InputBegan:Connect(function(input, processed)
 	if processed then
@@ -1237,6 +1327,8 @@ UserInputService.InputBegan:Connect(function(input, processed)
 		if record and record.Extra then
 			Nut(record.Extra)
 		end
+	elseif input.KeyCode == PullKey then
+		PullNearestPants()
 	end
 end)
 
