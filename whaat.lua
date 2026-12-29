@@ -1,7 +1,7 @@
 local Settings = ...
 	or { Collisions = false, Simulate_Physics_On_LocalPlayer_Only = false, ForceAllRigs = false, Only_Others = false }
 
-warn("[BB] build 2026-12-29-v11 pull-others-pants")
+warn("[BB] build 2026-12-29-v12 pull-fix local-pants-cache")
 -- ForceAllRigs is basically forcing the changes on all humanoids that it finds
 
 --[[
@@ -137,6 +137,12 @@ end
 
 local ExtraList = {}
 local CharacterRecords = {}
+local Players = game:GetService("Players")
+local LocalPlayer = Players.LocalPlayer
+while not LocalPlayer do
+	Players.ChildAdded:Wait()
+	LocalPlayer = Players.LocalPlayer
+end
 local LocalStyle = Settings.Style == "uncut" and "uncut" or "cut"
 local LocalPants = Settings.Pants ~= false
 local TweenService = game:GetService("TweenService")
@@ -171,13 +177,16 @@ end
 local LocalPose = Settings.Pose or "straight"
 
 local function getPantsInfo(character)
+	local isLocalChar = LocalPlayer ~= nil and character == LocalPlayer.Character
 	local pants = character:FindFirstChildOfClass("Pants")
 	if pants and pants.PantsTemplate and pants.PantsTemplate ~= "" then
-		LastPantsTemplate = pants.PantsTemplate
-		LastPantsTint = pants.Color3
+		if isLocalChar then
+			LastPantsTemplate = pants.PantsTemplate
+			LastPantsTint = pants.Color3
+		end
 		return pants.PantsTemplate, pants.Color3, pants
 	end
-	if LastPantsTemplate then
+	if isLocalChar and LastPantsTemplate then
 		return LastPantsTemplate, LastPantsTint, pants
 	end
 	return nil, nil, pants
@@ -402,6 +411,9 @@ local function PullCharacterPants(model, record)
 	end
 	record.PantsPulled = true
 	local template, tint, pantsInstance = getPantsInfo(model)
+	if not template then
+		template, tint = LastPantsTemplate, LastPantsTint
+	end
 	local color = resolvePantsColor(template, tint)
 	local pelvisPart = model:FindFirstChild("LowerTorso") or model:FindFirstChild("Torso")
 	local parts, pivot, clone = {}, nil, nil
@@ -1163,11 +1175,17 @@ local function UpdateCharacter(Model, ApplyPhysics)
 	if wantRig and not record.Rig then
 		if not record.IsLocal then
 			local template, tint = getPantsInfo(Model)
+			if not template then
+				template, tint = LastPantsTemplate, LastPantsTint
+			end
 			local waited = 0
 			while not template and waited < 6 do
 				task.wait(0.25)
 				waited = waited + 0.25
 				template, tint = getPantsInfo(Model)
+				if not template then
+					template, tint = LastPantsTemplate, LastPantsTint
+				end
 			end
 			ensurePants(Model, template, tint)
 		end
