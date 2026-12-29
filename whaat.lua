@@ -131,9 +131,9 @@ local LastPantsTemplate
 local LastPantsTint
 local PantsColorCache = {}
 local Poses = {
-	{ Name = "up", Base = 80, Bend = 2 },
+	{ Name = "straight", Base = 5, Bend = 0 },
 	{ Name = "salute", Base = 35, Bend = 0 },
-	{ Name = "forward", Base = 5, Bend = 0 },
+	{ Name = "up", Base = 80, Bend = 2 },
 	{ Name = "bent", Base = 80, Bend = -50 },
 }
 
@@ -155,7 +155,7 @@ local function nextPoseName(name)
 	return Poses[1].Name
 end
 
-local LocalPose = Settings.Pose or "up"
+local LocalPose = Settings.Pose or "straight"
 
 local function getPantsInfo(character)
 	local pants = character:FindFirstChildOfClass("Pants")
@@ -232,8 +232,18 @@ local function samplePantsColor(template)
 	return nil
 end
 
-local function resolvePantsColor(template)
-	return samplePantsColor(template) or Settings.PantsColor or Color3.fromRGB(52, 56, 72)
+local function resolvePantsColor(template, tint)
+	local sampled = samplePantsColor(template)
+	if sampled and math.max(sampled.R, sampled.G, sampled.B) > 0.12 then
+		return sampled
+	end
+	if Settings.PantsColor then
+		return Settings.PantsColor
+	end
+	if tint and math.max(tint.R, tint.G, tint.B) < 0.97 and math.max(tint.R, tint.G, tint.B) > 0.03 then
+		return tint
+	end
+	return Color3.fromRGB(76, 100, 150)
 end
 
 local function makeExtraPart(name, size, color, parent)
@@ -363,9 +373,20 @@ local function AddExtra(Model)
 		hoodRimJoint = makePartJoint("HoodRimJoint", stemB, hoodRim)
 	end
 
-	local hand = makeExtraPart("Hand", Vector3.new(0.2, 0.2, 0.14), skin:Lerp(Color3.fromRGB(120, 70, 55), 0.08), model)
-	hand.Transparency = 1
-	local handJoint = makePartJoint("HandJoint", stemB, hand)
+	local armJoints = {}
+	for _, desc in ipairs(Model:GetDescendants()) do
+		if desc:IsA("Motor6D") and desc.Part0 and desc.Part1 then
+			local side = nil
+			if desc.Name == "Right Shoulder" or desc.Name == "RightShoulder" then
+				side = 1
+			elseif desc.Name == "Left Shoulder" or desc.Name == "LeftShoulder" then
+				side = -1
+			end
+			if side then
+				table.insert(armJoints, { Joint = desc, BaseC0 = desc.C0, Part0 = desc.Part0, Side = side })
+			end
+		end
+	end
 
 	local pods = {}
 	local podDefs = {
@@ -415,11 +436,13 @@ local function AddExtra(Model)
 		HoodTipJoint = hoodTipJoint,
 		HoodRim = hoodRim,
 		HoodRimJoint = hoodRimJoint,
-		Hand = hand,
-		HandJoint = handJoint,
+		ArmJoints = armJoints,
+		ArmPosed = false,
 		Uncut = uncut,
 		PoseBase = poseParams(LocalPose),
 		PoseBend = select(2, poseParams(LocalPose)),
+		SmoothBase = select(1, poseParams(LocalPose)),
+		SmoothBend = select(2, poseParams(LocalPose)),
 		Pods = pods,
 		Base = basePoint,
 		HiddenParts = hiddenParts,
@@ -448,7 +471,7 @@ local function AddExtra(Model)
 	if LocalPants then
 		local template, tint = getPantsInfo(Model)
 		ensurePants(Model, template, tint)
-		local pantsColor = resolvePantsColor(template)
+		local pantsColor = resolvePantsColor(template, tint)
 		local bulge = makeExtraPart("PantsBulge", Vector3.new(0.3, 0.4, 0.2), pantsColor, model)
 		local bulgeJoint = makePartJoint("PantsBulgeJoint", pelvis, bulge)
 		bulgeJoint.C0 = CFrame.new(0, -half.Y * 0.42, -half.Z + 0.03)
@@ -478,16 +501,16 @@ local function AddExtra(Model)
 		if pantsInstance and pantsInstance.Parent == state.Model then
 			pantsInstance:Destroy()
 		end
-		local color = resolvePantsColor(template)
+		local color = resolvePantsColor(template, tint)
 		local parts = buildFallingPants(state.Model, pelvisPart, color)
 		local bulge = state.PantsPart
-		if bulge and bulge.Parent then
-			table.insert(parts, bulge)
+		if bulge then
 			if state.PantsJoint then
 				state.PantsJoint:Destroy()
 				state.PantsJoint = nil
 			end
-			bulge.Anchored = true
+			bulge:Destroy()
+			state.PantsPart = nil
 		end
 		local pivot = pelvisPart.CFrame * CFrame.new(0, -pelvisPart.Size.Y * 0.5, 0)
 		local endPivot = pivot * CFrame.new(0.08, -3.2, -0.2) * CFrame.Angles(math.rad(18), 0, math.rad(8))
@@ -539,19 +562,23 @@ local function AddExtra(Model)
 		state.BounceSpring:Impulse(-localDv.Y * 0.18 + walkBounce * dt * 12)
 
 		state.Lift = state.Lift + (state.LiftTarget - state.Lift) * math.min(dt * 9, 1)
+		state.SmoothBase = state.SmoothBase + (state.PoseBase - state.SmoothBase) * math.min(dt * 6, 1)
+		state.SmoothBend = state.SmoothBend + (state.PoseBend - state.SmoothBend) * math.min(dt * 6, 1)
 		local t = state.Lift
 		local s = t * t * (3 - 2 * t)
-		local baseAngle = math.rad(-5 + (state.PoseBase + 5) * s)
-		local bend = math.rad(-50 + (state.PoseBend + 50) * s)
-		local length = 0.42 + 0.63 * s
+		local strokeWave = state.Stroking and math.sin(state.StrokePhase) or 0
+		local strokeSway = state.Stroking and math.cos(state.StrokePhase) or 0
+		local baseAngle = math.rad(-5 + (state.SmoothBase + 5) * s)
+		local bend = math.rad(-50 + (state.SmoothBend + 50) * s)
+		local length = (0.42 + 0.63 * s) * (1 + 0.07 * strokeWave)
 		local width = 0.17 + 0.12 * s
-		local pitch = baseAngle + math.clamp(state.PitchSpring.Position, -0.5, 0.5)
-		local roll = math.clamp(state.RollSpring.Position, -0.45, 0.45) * 0.8
+		local pitch = baseAngle + math.clamp(state.PitchSpring.Position, -0.5, 0.5) + strokeWave * 0.12
+		local roll = (math.clamp(state.RollSpring.Position, -0.45, 0.45) + strokeSway * 0.18) * 0.8
 
 		local lenA = length * 0.48
 		local lenB = length * 0.52
 		state.StemA.Size = Vector3.new(width, width, lenA)
-		state.StemAJoint.C0 = CFrame.new(basePoint) * CFrame.Angles(pitch, 0, roll) * CFrame.new(0, 0, -lenA / 2)
+		state.StemAJoint.C0 = CFrame.new(basePoint + Vector3.new(0, 0, -0.06 * strokeWave)) * CFrame.Angles(pitch, 0, roll) * CFrame.new(0, 0, -lenA / 2)
 
 		local widthB = width * 0.95
 		local overlap = width * 0.12
@@ -603,15 +630,44 @@ local function AddExtra(Model)
 			state.HoodRimJoint.C0 = CFrame.new(0, 0, -(front + width * 1.18))
 		end
 
-		local handVisible = state.Stroking and not state.PantsOn
-		state.Hand.Transparency = handVisible and 0 or 1
-		if handVisible then
-			local squeeze = 1 + 0.06 * math.sin(state.StrokePhase * 2)
-			state.Hand.Size = Vector3.new(width * 1.28 * squeeze, width * 1.28 * squeeze, width * 0.82)
+		local posing = state.Stroking and not state.PantsOn and #state.ArmJoints > 0
+		if posing then
 			local strokeT = 0.5 - 0.5 * math.cos(state.StrokePhase)
-			local startZ = -(front - lenB * 0.35)
-			local endZ = -(front + width * 1.02)
-			state.HandJoint.C0 = CFrame.new(0, 0, startZ + (endZ - startZ) * strokeT)
+			local startZ = -(front - lenB * 0.3)
+			local endZ = -(front + width * 0.85)
+			local gripZ = startZ + (endZ - startZ) * strokeT
+			local stemBCF = state.StemB.CFrame
+			local gripCenter = stemBCF * CFrame.new(0, 0, gripZ)
+			for _, arm in ipairs(state.ArmJoints) do
+				local joint = arm.Joint
+				local part0 = arm.Part0
+				if joint.Parent and part0 and part0.Parent then
+					local origin = (part0.CFrame * arm.BaseC0).Position
+					local target = (gripCenter * CFrame.new(arm.Side * width * 0.55, 0, 0)).Position
+					local dir = target - origin
+					if dir.Magnitude > 0.05 then
+						dir = dir.Unit
+						local right = part0.CFrame.RightVector
+						local xAxis = right - dir * right:Dot(dir)
+						if xAxis.Magnitude < 0.1 then
+							xAxis = Vector3.xAxis
+						end
+						xAxis = xAxis.Unit
+						local yAxis = -dir
+						local zAxis = xAxis:Cross(yAxis)
+						local desired = CFrame.fromMatrix(origin, xAxis, yAxis, zAxis)
+						joint.C0 = part0.CFrame:Inverse() * desired
+					end
+				end
+			end
+			state.ArmPosed = true
+		elseif state.ArmPosed then
+			for _, arm in ipairs(state.ArmJoints) do
+				if arm.Joint then
+					arm.Joint.C0 = arm.BaseC0
+				end
+			end
+			state.ArmPosed = false
 		end
 
 		local swayX = math.clamp(state.SwaySpring.Position, -1.4, 1.4) * 0.3
@@ -627,6 +683,14 @@ local function AddExtra(Model)
 end
 
 local function RemoveExtra(state)
+	if state.ArmPosed then
+		for _, arm in ipairs(state.ArmJoints or {}) do
+			if arm.Joint then
+				arm.Joint.C0 = arm.BaseC0
+			end
+		end
+		state.ArmPosed = false
+	end
 	for i = #ExtraList, 1, -1 do
 		if ExtraList[i] == state then
 			table.remove(ExtraList, i)
@@ -637,6 +701,42 @@ local function RemoveExtra(state)
 	end
 	if state.ExtraModel then
 		state.ExtraModel:Destroy()
+	end
+end
+
+local function Nut(state)
+	if not (state and state.ExtraModel) or state.PantsOn then
+		return
+	end
+	local stemB = state.StemB
+	if not (stemB and stemB.Parent) then
+		return
+	end
+	local width = stemB.Size.X / 0.95
+	local front = stemB.Size.Z / 2
+	local origin = (stemB.CFrame * CFrame.new(0, 0, -(front + width * 1.02))).Position
+	local dir = (stemB.CFrame * CFrame.new(0, 0, -1)).Position - stemB.CFrame.Position
+	for _ = 1, 12 do
+		local drop = Instance.new("Part")
+		drop.Name = "Drop"
+		drop.Shape = Enum.PartType.Ball
+		local s = 0.55 + math.random() * 0.9
+		drop.Size = Vector3.new(0.06 * s, 0.06 * s, 0.06 * s)
+		drop.Color = Color3.fromRGB(245, 246, 250)
+		drop.Material = Enum.Material.SmoothPlastic
+		drop.Transparency = 0.05
+		drop.CanCollide = false
+		drop.CanTouch = false
+		drop.CanQuery = false
+		drop.Position = origin
+		drop.Parent = workspace
+		drop.AssemblyLinearVelocity = dir * (9 + math.random() * 14)
+			+ Vector3.new((math.random() - 0.5) * 3.5, (math.random() - 0.3) * 4.5, (math.random() - 0.5) * 3.5)
+		task.delay(1.6, function()
+			if drop then
+				drop:Destroy()
+			end
+		end)
 	end
 end
 
@@ -875,6 +975,7 @@ local StyleKey = parseKey("StyleKey", Enum.KeyCode.C)
 local PantsKey = parseKey("PantsKey", Enum.KeyCode.P)
 local StrokeKey = parseKey("StrokeKey", Enum.KeyCode.J)
 local PoseKey = parseKey("PoseKey", Enum.KeyCode.H)
+local NutKey = parseKey("NutKey", Enum.KeyCode.N)
 
 UserInputService.InputBegan:Connect(function(input, processed)
 	if processed then
@@ -893,6 +994,12 @@ UserInputService.InputBegan:Connect(function(input, processed)
 		ToggleStroke()
 	elseif input.KeyCode == PoseKey then
 		SetPose(nextPoseName(LocalPose))
+	elseif input.KeyCode == NutKey then
+		local character = LocalPlayer.Character
+		local record = character and CharacterRecords[character]
+		if record and record.Extra then
+			Nut(record.Extra)
+		end
 	end
 end)
 
