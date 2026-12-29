@@ -1,7 +1,7 @@
 local Settings = ...
 	or { Collisions = false, Simulate_Physics_On_LocalPlayer_Only = false, ForceAllRigs = false, Only_Others = false }
 
-warn("[BB] build 2026-12-29-v13 skin-pull staged-drop")
+warn("[BB] build 2026-12-29-v14 skin-stretch arms-pull-pants")
 -- ForceAllRigs is basically forcing the changes on all humanoids that it finds
 
 --[[
@@ -137,6 +137,7 @@ end
 
 local ExtraList = {}
 local CharacterRecords = {}
+local PullAction = nil
 local Players = game:GetService("Players")
 local LocalPlayer = Players.LocalPlayer
 while not LocalPlayer do
@@ -461,6 +462,78 @@ local function PullCharacterPants(model, record)
 	end
 end
 
+local function solveArmTo(arm, target)
+	local joint = arm.Joint
+	local part0 = arm.Part0
+	if not (joint and joint.Parent and part0 and part0.Parent) then
+		return
+	end
+	local origin = (part0.CFrame * arm.BaseC0).Position
+	local toTarget = target - origin
+	local elbowJoint = arm.Elbow
+	local hasLower = elbowJoint and elbowJoint.Parent and arm.Lower and arm.Lower.Parent
+	local aLen = arm.UpperLength
+	local bLen = arm.LowerLength
+	local maxReach = (aLen + bLen) * 0.97
+	if toTarget.Magnitude > maxReach and toTarget.Magnitude > 0.01 then
+		target = origin + toTarget.Unit * maxReach
+		toTarget = target - origin
+	end
+	if toTarget.Magnitude < 0.05 then
+		return
+	end
+	local dir = toTarget.Unit
+	local refRight = part0.CFrame.RightVector
+	local function armCFrame(pos, armDir)
+		local x = refRight - armDir * refRight:Dot(armDir)
+		if x.Magnitude < 0.05 then
+			x = armDir:Cross(Vector3.new(0, 1, 0))
+		end
+		if x.Magnitude < 0.05 then
+			x = Vector3.xAxis
+		end
+		x = x.Unit
+		local y = -armDir
+		return CFrame.fromMatrix(pos, x, y, x:Cross(y))
+	end
+	local upperCF = armCFrame(origin, dir)
+	if hasLower and bLen > 0.01 then
+		local dist = math.clamp(toTarget.Magnitude, math.abs(aLen - bLen) + 0.05, aLen + bLen - 0.05)
+		local cosA = math.clamp((aLen * aLen + dist * dist - bLen * bLen) / (2 * aLen * dist), -1, 1)
+		local sinA = math.sqrt(math.max(1 - cosA * cosA, 0))
+		local pole = part0.CFrame.RightVector * arm.Side - part0.CFrame.UpVector
+		pole = pole - dir * pole:Dot(dir)
+		if pole.Magnitude < 0.05 then
+			pole = Vector3.new(0, -1, 0)
+		end
+		pole = pole.Unit
+		local elbowDir = (dir * cosA + pole * sinA).Unit
+		local elbowPos = origin + elbowDir * aLen
+		upperCF = armCFrame(origin, elbowDir)
+		local lowerDir = target - elbowPos
+		if lowerDir.Magnitude > 0.02 then
+			lowerDir = lowerDir.Unit
+		else
+			lowerDir = dir
+		end
+		local lowerCF = armCFrame(elbowPos, lowerDir)
+		elbowJoint.C0 = upperCF:Inverse() * lowerCF
+	end
+	joint.C0 = part0.CFrame:Inverse() * upperCF
+end
+
+local function restoreArms(state)
+	for _, arm in ipairs(state.ArmJoints) do
+		if arm.Joint then
+			arm.Joint.C0 = arm.BaseC0
+		end
+		if arm.Elbow and arm.BaseElbowC0 then
+			arm.Elbow.C0 = arm.BaseElbowC0
+		end
+	end
+	state.ArmPosed = false
+end
+
 local function PullNearestPants()
 	local character = LocalPlayer.Character
 	local root = character and (character:FindFirstChild("HumanoidRootPart") or character:FindFirstChild("UpperTorso") or character:FindFirstChild("Torso"))
@@ -481,6 +554,19 @@ local function PullNearestPants()
 		end
 	end
 	if bestModel and bestRecord then
+		local localChar = LocalPlayer.Character
+		local localRecord = localChar and CharacterRecords[localChar]
+		if localRecord and localRecord.Extra and #localRecord.Extra.ArmJoints > 0 then
+			PullAction = {
+				State = localRecord.Extra,
+				Model = bestModel,
+				Start = os.clock(),
+				ReachTime = 0.35,
+				PullTime = 0.5,
+				ReturnTime = 0.35,
+			}
+			PullAction.Duration = PullAction.ReachTime + PullAction.PullTime + PullAction.ReturnTime
+		end
 		PullCharacterPants(bestModel, bestRecord)
 	end
 end
@@ -743,10 +829,9 @@ local function AddExtra(Model)
 		local walkBounce = math.cos(state.WalkPhase * 2.5) * speedFactor
 
 		if state.Stroking then
-			state.StrokePhase = state.StrokePhase + dt * 9.5
-			state.PitchSpring:Impulse(math.sin(state.StrokePhase) * dt * 20)
-			state.BounceSpring:Impulse(math.sin(state.StrokePhase * 2) * dt * 12)
-			state.SwaySpring:Impulse(math.cos(state.StrokePhase) * dt * 8)
+			state.StrokePhase = state.StrokePhase + dt * 8.5
+			state.PitchSpring:Impulse(math.sin(state.StrokePhase) * dt * 5)
+			state.BounceSpring:Impulse(math.sin(state.StrokePhase * 2) * dt * 4)
 		end
 
 		state.PitchSpring:TimeSkip(dt)
@@ -769,15 +854,15 @@ local function AddExtra(Model)
 		local strokePull = state.Stroking and (strokeT - 0.5) * 2 or 0
 		local baseAngle = math.rad(-5 + (state.SmoothBase + 5) * s)
 		local bend = math.rad(-50 + (state.SmoothBend + 50) * s)
-		local length = (0.42 + 0.63 * s) * (1 + 0.5 * strokePull)
-		local width = (0.17 + 0.12 * s) * (1 - 0.08 * strokePull)
-		local pitch = baseAngle + math.clamp(state.PitchSpring.Position, -0.5, 0.5) - strokePull * 0.3 + strokeWave * 0.08
-		local roll = (math.clamp(state.RollSpring.Position, -0.45, 0.45) + strokeSway * 0.22) * 0.8
+		local baseLen = 0.42 + 0.63 * s
+		local width = (0.17 + 0.12 * s) * (1 - 0.07 * strokePull)
+		local pitch = baseAngle + math.clamp(state.PitchSpring.Position, -0.5, 0.5) - strokePull * 0.04
+		local roll = (math.clamp(state.RollSpring.Position, -0.45, 0.45) + strokeSway * 0.07) * 0.8
 
-		local lenA = (0.42 + 0.63 * s) * 0.48 * (1 + 0.18 * strokePull)
-		local lenB = (0.42 + 0.63 * s) * 0.52 * (1 + 0.85 * strokePull)
+		local lenA = baseLen * 0.48 * (1 + 0.05 * strokePull)
+		local lenB = baseLen * 0.52 * (1 + 0.38 * strokePull)
 		state.StemA.Size = Vector3.new(width, width, lenA)
-		state.StemAJoint.C0 = CFrame.new(basePoint + Vector3.new(0, 0, -0.26 * strokePull)) * CFrame.Angles(pitch, 0, roll) * CFrame.new(0, 0, -lenA / 2)
+		state.StemAJoint.C0 = CFrame.new(basePoint) * CFrame.Angles(pitch, 0, roll) * CFrame.new(0, 0, -lenA / 2)
 
 		local widthB = width * 0.95
 		local overlap = width * 0.12
@@ -899,6 +984,57 @@ local function AddExtra(Model)
 				end
 			end
 			state.ArmPosed = false
+		end
+
+		if PullAction and PullAction.State == state then
+			local action = PullAction
+			local targetModel = action.Model
+			if not (targetModel and targetModel.Parent) then
+				restoreArms(state)
+				PullAction = nil
+			else
+				local elapsed = os.clock() - action.Start
+				if elapsed >= action.Duration then
+					restoreArms(state)
+					PullAction = nil
+				else
+					local pelvisPart = targetModel:FindFirstChild("LowerTorso")
+						or targetModel:FindFirstChild("UpperTorso")
+						or targetModel:FindFirstChild("Torso")
+					if pelvisPart and pelvisPart:IsA("BasePart") then
+						local function smooth(u)
+							u = math.clamp(u, 0, 1)
+							return u * u * (3 - 2 * u)
+						end
+						for _, arm in ipairs(state.ArmJoints) do
+							local side = arm.Side
+							local legNames = side == 1 and { "RightUpperLeg", "Right Leg" } or { "LeftUpperLeg", "Left Leg" }
+							local legPart = targetModel:FindFirstChild(legNames[1]) or targetModel:FindFirstChild(legNames[2])
+							local hipPoint = (pelvisPart.CFrame * CFrame.new(side * pelvisPart.Size.X * 0.44, -pelvisPart.Size.Y * 0.3, -pelvisPart.Size.Z * 0.32)).Position
+							local lowPoint
+							if legPart and legPart:IsA("BasePart") then
+								lowPoint = (legPart.CFrame * CFrame.new(side * legPart.Size.X * 0.42, -legPart.Size.Y * 0.34, -legPart.Size.Z * 0.12)).Position
+							else
+								lowPoint = hipPoint - Vector3.new(0, 1.2, 0)
+							end
+							local origin = (arm.Part0.CFrame * arm.BaseC0).Position
+							local point
+							if elapsed < action.ReachTime then
+								local a = smooth(elapsed / action.ReachTime)
+								point = origin:Lerp(hipPoint, a)
+							elseif elapsed < action.ReachTime + action.PullTime then
+								local p = smooth((elapsed - action.ReachTime) / action.PullTime)
+								point = hipPoint:Lerp(lowPoint, p)
+							else
+								local r = smooth((elapsed - action.ReachTime - action.PullTime) / action.ReturnTime)
+								point = lowPoint:Lerp(origin, r)
+							end
+							solveArmTo(arm, point)
+						end
+						state.ArmPosed = true
+					end
+				end
+			end
 		end
 
 		local swayX = math.clamp(state.SwaySpring.Position, -1.4, 1.4) * 0.3
