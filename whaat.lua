@@ -1,7 +1,7 @@
 local Settings = ...
 	or { Collisions = false, Simulate_Physics_On_LocalPlayer_Only = false, ForceAllRigs = false, Only_Others = false }
 
-warn("[BB] build 2026-12-29-v12 pull-fix local-pants-cache")
+warn("[BB] build 2026-12-29-v13 skin-pull staged-drop")
 -- ForceAllRigs is basically forcing the changes on all humanoids that it finds
 
 --[[
@@ -427,15 +427,32 @@ local function PullCharacterPants(model, record)
 		HideRigPants(record.Rig)
 	end
 	if pivot and #parts > 0 then
-		local endPivot = pivot * CFrame.new(0.08, -4.5, -0.15) * CFrame.Angles(math.rad(15), 0, math.rad(6))
-		local tweenInfo = TweenInfo.new(0.8, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+		local slidePivot = pivot * CFrame.new(0, -1.4, 0.03) * CFrame.Angles(math.rad(6), 0, math.rad(2))
+		local dropPivot = pivot * CFrame.new(0.1, -4.4, -0.16) * CFrame.Angles(math.rad(26), 0, math.rad(8))
+		local settlePivot = pivot * CFrame.new(0.11, -4.55, -0.18) * CFrame.Angles(math.rad(32), 0, math.rad(10))
+		local tSlide = TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+		local tDrop = TweenInfo.new(0.55, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+		local tSettle = TweenInfo.new(0.22, Enum.EasingStyle.Sine, Enum.EasingDirection.Out)
 		for _, part in ipairs(parts) do
 			local relative = pivot:ToObjectSpace(part.CFrame)
-			local target = endPivot * relative
-			TweenService:Create(part, tweenInfo, { CFrame = target }):Play()
+			local slideTween = TweenService:Create(part, tSlide, { CFrame = slidePivot * relative })
+			slideTween:Play()
+			slideTween.Completed:Connect(function()
+				if not part.Parent then
+					return
+				end
+				local dropTween = TweenService:Create(part, tDrop, { CFrame = dropPivot * relative })
+				dropTween:Play()
+				dropTween.Completed:Connect(function()
+					if not part.Parent then
+						return
+					end
+					TweenService:Create(part, tSettle, { CFrame = settlePivot * relative }):Play()
+				end)
+			end)
 		end
 		if clone then
-			task.delay(0.95, function()
+			task.delay(1.55, function()
 				if clone then
 					clone:Destroy()
 				end
@@ -726,9 +743,10 @@ local function AddExtra(Model)
 		local walkBounce = math.cos(state.WalkPhase * 2.5) * speedFactor
 
 		if state.Stroking then
-			state.StrokePhase = state.StrokePhase + dt * 8.5
-			state.PitchSpring:Impulse(math.sin(state.StrokePhase) * dt * 12)
-			state.BounceSpring:Impulse(math.sin(state.StrokePhase * 2) * dt * 7)
+			state.StrokePhase = state.StrokePhase + dt * 9.5
+			state.PitchSpring:Impulse(math.sin(state.StrokePhase) * dt * 20)
+			state.BounceSpring:Impulse(math.sin(state.StrokePhase * 2) * dt * 12)
+			state.SwaySpring:Impulse(math.cos(state.StrokePhase) * dt * 8)
 		end
 
 		state.PitchSpring:TimeSkip(dt)
@@ -751,15 +769,15 @@ local function AddExtra(Model)
 		local strokePull = state.Stroking and (strokeT - 0.5) * 2 or 0
 		local baseAngle = math.rad(-5 + (state.SmoothBase + 5) * s)
 		local bend = math.rad(-50 + (state.SmoothBend + 50) * s)
-		local length = (0.42 + 0.63 * s) * (1 + 0.3 * strokePull)
-		local width = 0.17 + 0.12 * s
-		local pitch = baseAngle + math.clamp(state.PitchSpring.Position, -0.5, 0.5) - strokePull * 0.18 + strokeWave * 0.08
+		local length = (0.42 + 0.63 * s) * (1 + 0.5 * strokePull)
+		local width = (0.17 + 0.12 * s) * (1 - 0.08 * strokePull)
+		local pitch = baseAngle + math.clamp(state.PitchSpring.Position, -0.5, 0.5) - strokePull * 0.3 + strokeWave * 0.08
 		local roll = (math.clamp(state.RollSpring.Position, -0.45, 0.45) + strokeSway * 0.22) * 0.8
 
-		local lenA = length * 0.48
-		local lenB = length * 0.52
+		local lenA = (0.42 + 0.63 * s) * 0.48 * (1 + 0.18 * strokePull)
+		local lenB = (0.42 + 0.63 * s) * 0.52 * (1 + 0.85 * strokePull)
 		state.StemA.Size = Vector3.new(width, width, lenA)
-		state.StemAJoint.C0 = CFrame.new(basePoint + Vector3.new(0, 0, -0.14 * strokePull)) * CFrame.Angles(pitch, 0, roll) * CFrame.new(0, 0, -lenA / 2)
+		state.StemAJoint.C0 = CFrame.new(basePoint + Vector3.new(0, 0, -0.26 * strokePull)) * CFrame.Angles(pitch, 0, roll) * CFrame.new(0, 0, -lenA / 2)
 
 		local widthB = width * 0.95
 		local overlap = width * 0.12
