@@ -303,10 +303,6 @@ local function buildFallingPants(character, pelvis, color)
 	clone.Name = "FallingPants"
 	local parts = {}
 	local keepParts = {
-		Torso = true,
-		UpperTorso = true,
-		LowerTorso = true,
-		HumanoidRootPart = true,
 		["Left Leg"] = true,
 		["Right Leg"] = true,
 		LeftUpperLeg = true,
@@ -351,9 +347,8 @@ local function buildFallingPants(character, pelvis, color)
 			desc.CanTouch = false
 			desc.CanQuery = false
 			desc.Massless = true
-			if desc.Name == "HumanoidRootPart" then
-				desc.Transparency = 1
-			elseif not hasPants then
+			desc.Size = Vector3.new(desc.Size.X * 1.12 + 0.04, desc.Size.Y * 1.02, desc.Size.Z * 1.12 + 0.04)
+			if not hasPants then
 				desc.Color = color
 			end
 			table.insert(parts, desc)
@@ -647,15 +642,15 @@ local function AddExtra(Model)
 		local strokeSway = state.Stroking and math.cos(state.StrokePhase) or 0
 		local baseAngle = math.rad(-5 + (state.SmoothBase + 5) * s)
 		local bend = math.rad(-50 + (state.SmoothBend + 50) * s)
-		local length = (0.42 + 0.63 * s) * (1 + 0.1 * strokeWave)
+		local length = (0.42 + 0.63 * s) * (1 + 0.18 * strokeWave)
 		local width = 0.17 + 0.12 * s
-		local pitch = baseAngle + math.clamp(state.PitchSpring.Position, -0.5, 0.5) + strokeWave * 0.16
+		local pitch = baseAngle + math.clamp(state.PitchSpring.Position, -0.5, 0.5) + strokeWave * 0.26
 		local roll = (math.clamp(state.RollSpring.Position, -0.45, 0.45) + strokeSway * 0.22) * 0.8
 
 		local lenA = length * 0.48
 		local lenB = length * 0.52
 		state.StemA.Size = Vector3.new(width, width, lenA)
-		state.StemAJoint.C0 = CFrame.new(basePoint + Vector3.new(0, 0, -0.1 * strokeWave)) * CFrame.Angles(pitch, 0, roll) * CFrame.new(0, 0, -lenA / 2)
+		state.StemAJoint.C0 = CFrame.new(basePoint + Vector3.new(0, 0, -0.15 * strokeWave)) * CFrame.Angles(pitch, 0, roll) * CFrame.new(0, 0, -lenA / 2)
 
 		local widthB = width * 0.95
 		local overlap = width * 0.12
@@ -824,16 +819,33 @@ local function settleDrop(drop, character)
 		local start = os.clock()
 		local params = RaycastParams.new()
 		params.FilterType = Enum.RaycastFilterType.Exclude
+		local thickness = math.min(drop.Size.X, drop.Size.Y)
 		while drop.Parent and os.clock() - start < 5 do
+			local vel = drop.AssemblyLinearVelocity
+			if vel.Magnitude > 2 then
+				drop.CFrame = CFrame.lookAt(drop.Position, drop.Position + vel)
+			end
 			params.FilterDescendantsInstances = { drop, character }
 			local p = drop.Position
 			local hit = workspace:Raycast(p, Vector3.new(0, -40, 0), params)
-			if hit and (p.Y - hit.Position.Y) <= math.max(drop.Size.Y, drop.Size.Z) * 0.4 + 0.3 then
-				local vel = drop.AssemblyLinearVelocity
-				local slide = Vector3.new(vel.X, 0, vel.Z) * 0.07
-				local pos = hit.Position + slide
+			if hit and (p.Y - hit.Position.Y) <= thickness + 0.3 then
+				local slide = Vector3.new(vel.X, 0, vel.Z) * 0.06
+				local x = hit.Position.X + slide.X
+				local z = hit.Position.Z + slide.Z
+				local y = hit.Position.Y + thickness * 0.5 + 0.01
+				local hdir = Vector3.new(vel.X, 0, vel.Z)
+				if hdir.Magnitude > 0.5 then
+					hdir = hdir.Unit
+				else
+					hdir = Vector3.new(drop.CFrame.LookVector.X, 0, drop.CFrame.LookVector.Z)
+					if hdir.Magnitude > 0.01 then
+						hdir = hdir.Unit
+					else
+						hdir = Vector3.new(0, 0, 1)
+					end
+				end
 				drop.Anchored = true
-				drop.CFrame = CFrame.new(pos.X, hit.Position.Y + math.min(drop.Size.Y, drop.Size.Z) * 0.3, pos.Z) * drop.CFrame.Rotation
+				drop.CFrame = CFrame.lookAt(Vector3.new(x, y, z), Vector3.new(x + hdir.X, y, z + hdir.Z))
 				return
 			end
 			task.wait(0.04)
@@ -904,25 +916,13 @@ local function Nut(state)
 
 	state.Drops = state.Drops or {}
 	local drops = state.Drops
-	local function register(drop)
-		table.insert(drops, drop)
-		if #drops > 220 then
-			local old = table.remove(drops, 1)
-			if old and old.Parent then
-				old:Destroy()
-			end
-		end
-	end
-
-	local launchRotation = CFrame.lookAt(Vector3.zero, dir)
-	for i = 1, 14 do
+	for i = 1, 18 do
 		local streak = Instance.new("Part")
 		streak.Name = "Stream"
 		streak.Shape = Enum.PartType.Ball
-		local thick = 0.15 + math.random() * 0.07
-		local stretch = 0.55 + math.random() * 0.55
+		local thick = 0.09 + math.random() * 0.06
+		local stretch = 1.1 + math.random() * 1.5
 		streak.Size = Vector3.new(thick, thick, stretch)
-		streak.CFrame = CFrame.new(origin) * launchRotation
 		streak.Color = Color3.fromRGB(246, 247, 252)
 		streak.Material = Enum.Material.SmoothPlastic
 		streak.Transparency = 0.02
@@ -930,33 +930,21 @@ local function Nut(state)
 		streak.CanTouch = false
 		streak.CanQuery = false
 		streak.Massless = true
+		streak.Position = origin
 		streak.Parent = workspace
-		local speed = 7 + i * 0.85 + math.random() * 3
-		streak.AssemblyLinearVelocity = dir * speed
-			+ Vector3.new((math.random() - 0.5) * 1.6, 1 + math.random() * 2.2, (math.random() - 0.5) * 1.6)
-		register(streak)
+		local speed = 9 + i * 0.7 + math.random() * 4
+		local vel = dir * speed
+			+ Vector3.new((math.random() - 0.5) * 1.8, 1 + math.random() * 2.5, (math.random() - 0.5) * 1.8)
+		streak.CFrame = CFrame.lookAt(origin, origin + vel)
+		streak.AssemblyLinearVelocity = vel
+		table.insert(drops, streak)
+		if #drops > 220 then
+			local old = table.remove(drops, 1)
+			if old and old.Parent then
+				old:Destroy()
+			end
+		end
 		settleDrop(streak, state.Model)
-	end
-	for _ = 1, 16 do
-		local drop = Instance.new("Part")
-		drop.Name = "Drop"
-		drop.Shape = Enum.PartType.Ball
-		local s = 0.6 + math.random() * 1.1
-		drop.Size = Vector3.new(0.13 * s, 0.13 * s, 0.13 * s)
-		drop.CFrame = CFrame.new(origin)
-		drop.Color = Color3.fromRGB(246, 247, 252)
-		drop.Material = Enum.Material.SmoothPlastic
-		drop.Transparency = 0.03
-		drop.CanCollide = false
-		drop.CanTouch = false
-		drop.CanQuery = false
-		drop.Massless = true
-		drop.Parent = workspace
-		local speed = 4 + math.random() * 10
-		drop.AssemblyLinearVelocity = dir * speed
-			+ Vector3.new((math.random() - 0.5) * 5, 1.5 + math.random() * 4, (math.random() - 0.5) * 5)
-		register(drop)
-		settleDrop(drop, state.Model)
 	end
 end
 
