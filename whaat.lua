@@ -1,7 +1,7 @@
 local Settings = ...
 	or { Collisions = false, Simulate_Physics_On_LocalPlayer_Only = false, ForceAllRigs = false, Only_Others = false }
 
-warn("[BB] build 2026-12-29-v8 lines-nut legclone stroke-pull")
+warn("[BB] build 2026-12-29-v9 cylinder-nut r15-scale perpool")
 -- ForceAllRigs is basically forcing the changes on all humanoids that it finds
 
 --[[
@@ -330,6 +330,12 @@ local function buildFallingPants(character, pelvis, color)
 		end
 	end
 	local hasPants = clone:FindFirstChildOfClass("Pants") ~= nil
+	local hasMeshLeg = false
+	for _, desc in ipairs(clone:GetDescendants()) do
+		if desc:IsA("MeshPart") then
+			hasMeshLeg = true
+		end
+	end
 	for _, desc in ipairs(clone:GetDescendants()) do
 		if desc:IsA("BasePart") then
 			for _, child in ipairs(desc:GetChildren()) do
@@ -349,7 +355,9 @@ local function buildFallingPants(character, pelvis, color)
 			desc.CanTouch = false
 			desc.CanQuery = false
 			desc.Massless = true
-			desc.Size = Vector3.new(desc.Size.X * 1.12 + 0.04, desc.Size.Y * 1.02, desc.Size.Z * 1.12 + 0.04)
+			pcall(function()
+				desc.Size = Vector3.new(desc.Size.X * 1.12 + 0.04, desc.Size.Y * 1.02, desc.Size.Z * 1.12 + 0.04)
+			end)
 			if not hasPants then
 				desc.Color = color
 			end
@@ -361,6 +369,11 @@ local function buildFallingPants(character, pelvis, color)
 		return parts, pivot, nil
 	end
 	clone.Parent = workspace
+	if hasMeshLeg then
+		pcall(function()
+			clone:ScaleTo(1.14)
+		end)
+	end
 	return parts, pivot, clone
 end
 
@@ -816,38 +829,38 @@ end
 
 local NutGravity = 196.2
 
+local function ropeCFrame(pos, dir)
+	if dir.Magnitude < 1e-4 then
+		dir = Vector3.new(0, 0, 1)
+	end
+	return CFrame.lookAt(pos, pos + dir.Unit) * CFrame.Angles(0, math.pi / 2, 0)
+end
+
 local function settleDrop(drop, character)
 	task.spawn(function()
 		local start = os.clock()
 		local params = RaycastParams.new()
 		params.FilterType = Enum.RaycastFilterType.Exclude
-		local thickness = math.min(drop.Size.X, drop.Size.Y)
+		local thickness = math.min(drop.Size.Y, drop.Size.Z)
 		while drop.Parent and os.clock() - start < 5 do
 			local vel = drop.AssemblyLinearVelocity
 			if vel.Magnitude > 2 then
-				drop.CFrame = CFrame.lookAt(drop.Position, drop.Position + vel)
+				drop.CFrame = ropeCFrame(drop.Position, vel)
 			end
 			params.FilterDescendantsInstances = { drop, character }
 			local p = drop.Position
 			local hit = workspace:Raycast(p, Vector3.new(0, -40, 0), params)
 			if hit and (p.Y - hit.Position.Y) <= thickness + 0.3 then
-				local slide = Vector3.new(vel.X, 0, vel.Z) * 0.06
+				local slide = Vector3.new(vel.X, 0, vel.Z) * 0.05
 				local x = hit.Position.X + slide.X
 				local z = hit.Position.Z + slide.Z
 				local y = hit.Position.Y + thickness * 0.5 + 0.01
 				local hdir = Vector3.new(vel.X, 0, vel.Z)
-				if hdir.Magnitude > 0.5 then
-					hdir = hdir.Unit
-				else
-					hdir = Vector3.new(drop.CFrame.LookVector.X, 0, drop.CFrame.LookVector.Z)
-					if hdir.Magnitude > 0.01 then
-						hdir = hdir.Unit
-					else
-						hdir = Vector3.new(0, 0, 1)
-					end
+				if hdir.Magnitude < 0.5 then
+					hdir = Vector3.new(drop.CFrame.RightVector.X, 0, drop.CFrame.RightVector.Z)
 				end
 				drop.Anchored = true
-				drop.CFrame = CFrame.lookAt(Vector3.new(x, y, z), Vector3.new(x + hdir.X, y, z + hdir.Z))
+				drop.CFrame = ropeCFrame(Vector3.new(x, y, z), hdir)
 				return
 			end
 			task.wait(0.04)
@@ -885,8 +898,14 @@ local function Nut(state)
 	local floorPos = hit and hit.Position or Vector3.new(probe.X, origin.Y - 4, probe.Z)
 
 	local poolPart = state.PoolPart
+	local sameSpot = false
+	if state.PoolFloor then
+		local dx = state.PoolFloor.X - floorPos.X
+		local dz = state.PoolFloor.Z - floorPos.Z
+		sameSpot = (dx * dx + dz * dz) < 20
+	end
 	local poolRadius
-	if poolPart and poolPart.Parent and state.PoolFloor then
+	if poolPart and poolPart.Parent and state.PoolFloor and sameSpot then
 		poolRadius = math.min((state.PoolRadius or 0.5) + 0.34, 3.6)
 		state.PoolRadius = poolRadius
 		local newHeight = 0.07 + poolRadius * 0.022
@@ -921,10 +940,10 @@ local function Nut(state)
 	for i = 1, 18 do
 		local streak = Instance.new("Part")
 		streak.Name = "Stream"
-		streak.Shape = Enum.PartType.Ball
-		local thick = 0.09 + math.random() * 0.06
-		local stretch = 1.1 + math.random() * 1.5
-		streak.Size = Vector3.new(thick, thick, stretch)
+		streak.Shape = Enum.PartType.Cylinder
+		local thick = 0.08 + math.random() * 0.06
+		local stretch = 1.2 + math.random() * 1.7
+		streak.Size = Vector3.new(stretch, thick, thick)
 		streak.Color = Color3.fromRGB(246, 247, 252)
 		streak.Material = Enum.Material.SmoothPlastic
 		streak.Transparency = 0.02
@@ -937,7 +956,7 @@ local function Nut(state)
 		local speed = 9 + i * 0.7 + math.random() * 4
 		local vel = dir * speed
 			+ Vector3.new((math.random() - 0.5) * 1.8, 1 + math.random() * 2.5, (math.random() - 0.5) * 1.8)
-		streak.CFrame = CFrame.lookAt(origin, origin + vel)
+		streak.CFrame = ropeCFrame(origin, vel)
 		streak.AssemblyLinearVelocity = vel
 		table.insert(drops, streak)
 		if #drops > 220 then
