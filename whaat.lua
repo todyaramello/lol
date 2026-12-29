@@ -1,7 +1,7 @@
 local Settings = ...
 	or { Collisions = false, Simulate_Physics_On_LocalPlayer_Only = false, ForceAllRigs = false, Only_Others = false }
 
-warn("[BB] build 2026-12-29-v20 positions-missionary-standing freeze-anims straight-dick")
+warn("[BB] build 2026-12-29-v21 doggy-grounded-pelvis-thrust")
 -- ForceAllRigs is basically forcing the changes on all humanoids that it finds
 
 --[[
@@ -1720,6 +1720,7 @@ local function StartMotion(kind, targetModel, targetRecord)
 		TargetParts = targetParts,
 		OriginalTargetCFrame = targetHRP.CFrame,
 		OriginalLocalCFrame = localRoot.CFrame,
+		StandHeight = localRoot.Position.Y - floorY,
 		LocalAnimator = localAnim and { Anim = localAnim, Parent = localAnim.Parent } or nil,
 		TargetAnimator = targetAnim and { Anim = targetAnim, Parent = targetAnim.Parent } or nil,
 	}
@@ -1845,12 +1846,13 @@ RunService:BindToRenderStep("BBMotion", Enum.RenderPriority.Last.Value, function
 	if m.Kind == "doggy" then
 		local thrust = math.sin(t * 4.8)
 		if MotionDrive then
-			MotionDrive.Thrust = thrust * 1.0
+			MotionDrive.Thrust = thrust * 1.1
 		end
 		local targetPos = anchor + H * (1.62 - 0.03 * thrust) + Vector3.new(0, 2.02 + 0.03 * math.abs(thrust), 0)
 		m.TargetHRP.CFrame = CFrame.lookAt(targetPos, targetPos + H) * CFrame.Angles(-0.92 + thrust * 0.03, 0, 0)
-		local localPos = anchor + H * (-0.06 + 0.07 * thrust) + Vector3.new(0, 2.82, 0)
-		m.LocalRoot.CFrame = CFrame.lookAt(localPos, localPos + H) * CFrame.Angles(-0.16 + thrust * 0.03, 0, 0)
+		local standH = m.StandHeight or 3.0
+		local localPos = anchor + H * (-0.04 + 0.12 * thrust) + Vector3.new(0, standH, 0)
+		m.LocalRoot.CFrame = CFrame.lookAt(localPos, localPos + H)
 
 		setJoint(m.TargetJoints, "LeftHip", CFrame.Angles(1.0, 0, -0.28))
 		setJoint(m.TargetJoints, "RightHip", CFrame.Angles(1.0, 0, 0.28))
@@ -1865,13 +1867,6 @@ RunService:BindToRenderStep("BBMotion", Enum.RenderPriority.Last.Value, function
 		setJoint(m.TargetJoints, "LeftElbow", CFrame.Angles(-0.35, 0, 0))
 		setJoint(m.TargetJoints, "RightElbow", CFrame.Angles(-0.35, 0, 0))
 		setJoint(m.TargetJoints, "Neck", CFrame.Angles(-0.3 + thrust * 0.04, 0, 0))
-
-		setJoint(m.LocalJoints, "LeftHip", CFrame.Angles(0.18, 0, -0.06))
-		setJoint(m.LocalJoints, "RightHip", CFrame.Angles(0.18, 0, 0.06))
-		setJoint(m.LocalJoints, "Left Hip", CFrame.Angles(0.18, 0, -0.06))
-		setJoint(m.LocalJoints, "Right Hip", CFrame.Angles(0.18, 0, 0.06))
-		setJoint(m.LocalJoints, "LeftKnee", CFrame.Angles(-0.36, 0, 0))
-		setJoint(m.LocalJoints, "RightKnee", CFrame.Angles(-0.36, 0, 0))
 
 		if m.Extra then
 			m.Extra.ArmPosed = true
@@ -2012,8 +2007,9 @@ RunService:BindToRenderStep("BBMotion", Enum.RenderPriority.Last.Value, function
 		end
 		local targetPos = anchor + H * (1.2 - 0.03 * thrust) + Vector3.new(0, 2.0, 0)
 		m.TargetHRP.CFrame = CFrame.lookAt(targetPos, targetPos + H) * CFrame.Angles(-1.05 + thrust * 0.03, 0, 0)
-		local localPos = anchor + H * (0.06 + 0.08 * thrust) + Vector3.new(0, 2.84, 0)
-		m.LocalRoot.CFrame = CFrame.lookAt(localPos, localPos + H) * CFrame.Angles(-0.05 + thrust * 0.02, 0, 0)
+		local standH = (m.StandHeight or 3.0) - 0.04
+		local localPos = anchor + H * (0.06 + 0.08 * thrust) + Vector3.new(0, standH, 0)
+		m.LocalRoot.CFrame = CFrame.lookAt(localPos, localPos + H) * CFrame.Angles(-0.04 + thrust * 0.02, 0, 0)
 
 		setJoint(m.TargetJoints, "LeftHip", CFrame.Angles(1.05, 0, -0.22))
 		setJoint(m.TargetJoints, "RightHip", CFrame.Angles(1.05, 0, 0.22))
