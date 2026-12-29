@@ -1,7 +1,7 @@
 local Settings = ...
 	or { Collisions = false, Simulate_Physics_On_LocalPlayer_Only = false, ForceAllRigs = false, Only_Others = false }
 
-warn("[BB] build 2026-12-29-v14 skin-stretch arms-pull-pants")
+warn("[BB] build 2026-12-29-v15 motions missionary-blowjob")
 -- ForceAllRigs is basically forcing the changes on all humanoids that it finds
 
 --[[
@@ -1475,6 +1475,272 @@ local StrokeKey = parseKey("StrokeKey", Enum.KeyCode.J)
 local PoseKey = parseKey("PoseKey", Enum.KeyCode.H)
 local NutKey = parseKey("NutKey", Enum.KeyCode.N)
 local PullKey = parseKey("PullKey", Enum.KeyCode.E)
+local MissionaryKey = parseKey("MissionaryKey", Enum.KeyCode.F)
+local BlowjobKey = parseKey("BlowjobKey", Enum.KeyCode.T)
+
+local ActiveMotion = nil
+local JointNames = {
+	"LeftHip",
+	"RightHip",
+	"LeftKnee",
+	"RightKnee",
+	"LeftShoulder",
+	"RightShoulder",
+	"LeftElbow",
+	"RightElbow",
+	"Neck",
+	"Left Hip",
+	"Right Hip",
+	"Left Shoulder",
+	"Right Shoulder",
+}
+
+local function captureJoints(model)
+	local map = {}
+	for _, name in ipairs(JointNames) do
+		if not map[name] then
+			for _, d in ipairs(model:GetDescendants()) do
+				if d:IsA("Motor6D") and d.Name == name then
+					map[name] = { Joint = d, C0 = d.C0 }
+					break
+				end
+			end
+		end
+	end
+	return map
+end
+
+local function setJoint(map, name, offset)
+	local entry = map[name]
+	if entry and entry.Joint and entry.Joint.Parent then
+		entry.Joint.C0 = entry.C0 * offset
+	end
+end
+
+local function restoreJoints(map)
+	for _, entry in pairs(map) do
+		if entry.Joint and entry.Joint.Parent then
+			entry.Joint.C0 = entry.C0
+		end
+	end
+end
+
+local function StopMotion()
+	local m = ActiveMotion
+	if not m then
+		return
+	end
+	ActiveMotion = nil
+	restoreJoints(m.TargetJoints)
+	restoreJoints(m.LocalJoints)
+	if m.LocalHumanoid then
+		m.LocalHumanoid.WalkSpeed = m.OldWalkSpeed or 16
+		m.LocalHumanoid.JumpPower = m.OldJumpPower or 50
+	end
+	if m.Extra then
+		m.Extra.LiftTarget = m.OldLiftTarget or 0
+		for _, arm in ipairs(m.Extra.ArmJoints) do
+			if arm.Joint then
+				arm.Joint.C0 = arm.BaseC0
+			end
+			if arm.Elbow and arm.BaseElbowC0 then
+				arm.Elbow.C0 = arm.BaseElbowC0
+			end
+		end
+		m.Extra.ArmPosed = false
+	end
+end
+
+local function StartMotion(kind, targetModel, targetRecord)
+	StopMotion()
+	local localChar = LocalPlayer.Character
+	local localRoot = localChar and (localChar:FindFirstChild("HumanoidRootPart") or localChar:FindFirstChild("UpperTorso") or localChar:FindFirstChild("Torso"))
+	local localHum = localChar and localChar:FindFirstChildOfClass("Humanoid")
+	local targetHRP = targetModel and targetModel:FindFirstChild("HumanoidRootPart")
+	if not (localRoot and localHum and targetHRP) then
+		return
+	end
+	local diff = targetHRP.Position - localRoot.Position
+	local H = Vector3.new(diff.X, 0, diff.Z)
+	if H.Magnitude < 0.2 then
+		local look = localRoot.CFrame.LookVector
+		H = Vector3.new(look.X, 0, look.Z)
+	end
+	H = H.Unit
+	local floorY = localRoot.Position.Y - 3
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { localChar, targetModel }
+	local hit = workspace:Raycast(localRoot.Position, Vector3.new(0, -40, 0), params)
+	if hit then
+		floorY = hit.Position.Y
+	end
+	local anchor = Vector3.new(localRoot.Position.X, floorY, localRoot.Position.Z)
+	local localRecord = CharacterRecords[localChar]
+	local extra = localRecord and localRecord.Extra
+	local motion = {
+		Kind = kind,
+		Model = targetModel,
+		TargetHRP = targetHRP,
+		LocalRoot = localRoot,
+		LocalHumanoid = localHum,
+		OldWalkSpeed = localHum.WalkSpeed,
+		OldJumpPower = localHum.JumpPower,
+		Extra = extra,
+		OldLiftTarget = extra and extra.LiftTarget or 0,
+		H = H,
+		Anchor = anchor,
+		FloorY = floorY,
+		T0 = os.clock(),
+		TargetJoints = captureJoints(targetModel),
+		LocalJoints = captureJoints(localChar),
+	}
+	ActiveMotion = motion
+	localHum.WalkSpeed = 0
+	localHum.JumpPower = 0
+	if extra and kind == "blowjob" then
+		extra.LiftTarget = 1
+	end
+end
+
+local function ToggleMotion(kind)
+	if ActiveMotion and ActiveMotion.Kind == kind then
+		StopMotion()
+		return
+	end
+	local character = LocalPlayer.Character
+	local root = character and (character:FindFirstChild("HumanoidRootPart") or character:FindFirstChild("UpperTorso") or character:FindFirstChild("Torso"))
+	if not root then
+		return
+	end
+	local bestModel, bestRecord, bestDist = nil, nil, 9
+	for model, record in pairs(CharacterRecords) do
+		if not record.IsLocal and model.Parent then
+			local humanoid = model:FindFirstChildOfClass("Humanoid")
+			local hrp = model:FindFirstChild("HumanoidRootPart")
+			if humanoid and humanoid.Health > 0 and hrp then
+				local dist = (hrp.Position - root.Position).Magnitude
+				if dist < bestDist then
+					bestModel, bestRecord, bestDist = model, record, dist
+				end
+			end
+		end
+	end
+	if bestModel and bestRecord then
+		StartMotion(kind, bestModel, bestRecord)
+	end
+end
+
+local function findLimb(model, names)
+	for _, name in ipairs(names) do
+		local part = model:FindFirstChild(name)
+		if part and part:IsA("BasePart") then
+			return part
+		end
+	end
+	local humanoid = model:FindFirstChildOfClass("Humanoid")
+	if humanoid then
+		for _, part in ipairs(model:GetChildren()) do
+			if part:IsA("BasePart") and part.Name:lower():find(names[#names]:lower(), 1, true) then
+				return part
+			end
+		end
+	end
+	return nil
+end
+
+RunService.RenderStepped:Connect(function()
+	local m = ActiveMotion
+	if not m then
+		return
+	end
+	local target = m.Model
+	local localChar = LocalPlayer.Character
+	if not (target and target.Parent and localChar and localChar.Parent and m.LocalRoot.Parent and m.TargetHRP.Parent) then
+		StopMotion()
+		return
+	end
+	local targetHum = target:FindFirstChildOfClass("Humanoid")
+	if not targetHum or targetHum.Health <= 0 then
+		StopMotion()
+		return
+	end
+	local t = os.clock() - m.T0
+	local H = m.H
+	local anchor = m.Anchor
+	local floorY = m.FloorY
+	if m.Kind == "missionary" then
+		local targetPos = anchor + H * 2.05 + Vector3.new(0, 0.55, 0)
+		local yAxis = H
+		local zAxis = Vector3.new(0, -1, 0)
+		local xAxis = yAxis:Cross(zAxis).Unit
+		m.TargetHRP.CFrame = CFrame.fromMatrix(targetPos, xAxis, yAxis, zAxis)
+		local thrust = math.sin(t * 4.4)
+		local localPos = anchor + H * (0.72 + 0.24 * thrust) + Vector3.new(0, 1.74, 0)
+		m.LocalRoot.CFrame = CFrame.lookAt(localPos, localPos + H) * CFrame.Angles(thrust * 0.045, 0, 0)
+
+		setJoint(m.TargetJoints, "LeftHip", CFrame.Angles(0.45, 0, -0.62))
+		setJoint(m.TargetJoints, "RightHip", CFrame.Angles(0.45, 0, 0.62))
+		setJoint(m.TargetJoints, "Left Hip", CFrame.Angles(0.45, 0, -0.5))
+		setJoint(m.TargetJoints, "Right Hip", CFrame.Angles(0.45, 0, 0.5))
+		setJoint(m.TargetJoints, "LeftKnee", CFrame.Angles(-0.95, 0, 0))
+		setJoint(m.TargetJoints, "RightKnee", CFrame.Angles(-0.95, 0, 0))
+		setJoint(m.TargetJoints, "LeftShoulder", CFrame.Angles(0.35, 0, -0.85))
+		setJoint(m.TargetJoints, "RightShoulder", CFrame.Angles(0.35, 0, 0.85))
+		setJoint(m.TargetJoints, "Left Shoulder", CFrame.Angles(0.35, 0, -0.85))
+		setJoint(m.TargetJoints, "Right Shoulder", CFrame.Angles(0.35, 0, 0.85))
+		setJoint(m.TargetJoints, "Neck", CFrame.Angles(0.18 + thrust * 0.05, 0, 0))
+
+		setJoint(m.LocalJoints, "LeftHip", CFrame.Angles(1.35, 0, -0.14))
+		setJoint(m.LocalJoints, "RightHip", CFrame.Angles(1.35, 0, 0.14))
+		setJoint(m.LocalJoints, "Left Hip", CFrame.Angles(1.35, 0, -0.14))
+		setJoint(m.LocalJoints, "Right Hip", CFrame.Angles(1.35, 0, 0.14))
+		setJoint(m.LocalJoints, "LeftKnee", CFrame.Angles(-1.55, 0, 0))
+		setJoint(m.LocalJoints, "RightKnee", CFrame.Angles(-1.55, 0, 0))
+
+		if m.Extra then
+			m.Extra.ArmPosed = true
+			for _, arm in ipairs(m.Extra.ArmJoints) do
+				local legPart = findLimb(target, arm.Side == 1 and { "RightUpperLeg", "Right Leg" } or { "LeftUpperLeg", "Left Leg" })
+				if legPart then
+					local point = (legPart.CFrame * CFrame.new(arm.Side * legPart.Size.X * 0.4, legPart.Size.Y * 0.15, 0)).Position
+					solveArmTo(arm, point)
+				end
+			end
+		end
+	else
+		local targetPos = anchor + H * 1.55 + Vector3.new(0, 1.42, 0)
+		m.TargetHRP.CFrame = CFrame.lookAt(targetPos, targetPos - H)
+		local bob = math.sin(t * 5.4)
+		local localPos = anchor + H * 0.12 + Vector3.new(0, 3.02 + bob * 0.04, 0)
+		m.LocalRoot.CFrame = CFrame.lookAt(localPos, localPos + H)
+
+		setJoint(m.TargetJoints, "LeftHip", CFrame.Angles(1.35, 0, -0.15))
+		setJoint(m.TargetJoints, "RightHip", CFrame.Angles(1.35, 0, 0.15))
+		setJoint(m.TargetJoints, "Left Hip", CFrame.Angles(1.35, 0, -0.15))
+		setJoint(m.TargetJoints, "Right Hip", CFrame.Angles(1.35, 0, 0.15))
+		setJoint(m.TargetJoints, "LeftKnee", CFrame.Angles(-1.55, 0, 0))
+		setJoint(m.TargetJoints, "RightKnee", CFrame.Angles(-1.55, 0, 0))
+		setJoint(m.TargetJoints, "LeftShoulder", CFrame.Angles(1.15, 0, -0.2))
+		setJoint(m.TargetJoints, "RightShoulder", CFrame.Angles(1.15, 0, 0.2))
+		setJoint(m.TargetJoints, "Left Shoulder", CFrame.Angles(1.15, 0, -0.2))
+		setJoint(m.TargetJoints, "Right Shoulder", CFrame.Angles(1.15, 0, 0.2))
+		setJoint(m.TargetJoints, "Neck", CFrame.Angles(0.55 + bob * 0.3, 0, 0))
+		setJoint(m.TargetJoints, "LeftElbow", CFrame.Angles(-0.7, 0, 0))
+		setJoint(m.TargetJoints, "RightElbow", CFrame.Angles(-0.7, 0, 0))
+
+		if m.Extra then
+			m.Extra.ArmPosed = true
+			local head = target:FindFirstChild("Head")
+			for _, arm in ipairs(m.Extra.ArmJoints) do
+				if head and head:IsA("BasePart") then
+					local point = head.Position + Vector3.new(0, 0.15, 0) + arm.Part0.CFrame.RightVector * arm.Side * 0.28
+					solveArmTo(arm, point)
+				end
+			end
+		end
+	end
+end)
 
 UserInputService.InputBegan:Connect(function(input, processed)
 	if processed then
@@ -1501,6 +1767,10 @@ UserInputService.InputBegan:Connect(function(input, processed)
 		end
 	elseif input.KeyCode == PullKey then
 		PullNearestPants()
+	elseif input.KeyCode == MissionaryKey then
+		ToggleMotion("missionary")
+	elseif input.KeyCode == BlowjobKey then
+		ToggleMotion("blowjob")
 	end
 end)
 
