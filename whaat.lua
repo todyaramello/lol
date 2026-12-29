@@ -1,7 +1,7 @@
 local Settings = ...
 	or { Collisions = false, Simulate_Physics_On_LocalPlayer_Only = false, ForceAllRigs = false, Only_Others = false }
 
-warn("[BB] build 2026-12-29-v24 rigfix nut-surface bj-mouth fx-shake")
+warn("[BB] build 2026-12-29-v25 bj-mouth doggy-move nut-anyone fp-visible")
 -- ForceAllRigs is basically forcing the changes on all humanoids that it finds
 
 --[[
@@ -1778,9 +1778,11 @@ local function StartMotion(kind, targetModel, targetRecord)
 		shaftDrop = pel.Size.Y * 0.55
 	end
 	local headLocal = Vector3.new(0, 1.5, 0)
+	local headSize = Vector3.new(1.4, 1.4, 1.4)
 	local tHead = targetModel:FindFirstChild("Head")
 	if tHead and tHead:IsA("BasePart") then
 		headLocal = targetHRP.CFrame:PointToObjectSpace(tHead.Position)
+		headSize = tHead.Size
 	end
 	local motion = {
 		Kind = kind,
@@ -1792,6 +1794,7 @@ local function StartMotion(kind, targetModel, targetRecord)
 		PelvisLocal = pelvisLocal,
 		PelvisSize = pelvisSize,
 		HeadLocal = headLocal,
+		HeadSize = headSize,
 		LocalRoot = localRoot,
 		LocalHumanoid = localHum,
 		OldWalkSpeed = localHum.WalkSpeed,
@@ -2014,6 +2017,67 @@ local function NutOnTarget(state, motion)
 	end
 end
 
+local function NutOnOther(state, target, record)
+	local stemB = state and state.StemB
+	if not (stemB and stemB.Parent) then
+		return
+	end
+	local parts = {}
+	for _, d in ipairs(target:GetDescendants()) do
+		if d:IsA("BasePart") and d.Name ~= "HumanoidRootPart" then
+			table.insert(parts, d)
+		end
+	end
+	if #parts == 0 then
+		return
+	end
+	local origin = stemB.CFrame.Position
+	for i = 1, 10 do
+		local part = parts[math.random(1, #parts)]
+		local offset = Vector3.new(
+			(math.random() - 0.5) * part.Size.X * 0.8,
+			(math.random() - 0.5) * part.Size.Y * 0.8,
+			(math.random() - 0.5) * part.Size.Z * 0.8
+		)
+		local targetPoint = part.Position + offset
+		if (targetPoint - origin).Magnitude < 0.25 then
+			targetPoint = targetPoint + Vector3.new(0, 0.5, 0)
+		end
+		local streak = Instance.new("Part")
+		streak.Name = "Stream"
+		streak.Shape = Enum.PartType.Ball
+		local thick = 0.045 + math.random() * 0.035
+		streak.Size = Vector3.new(thick, thick, 0.35 + math.random() * 0.45)
+		streak.Color = Color3.fromRGB(246, 247, 252)
+		streak.Material = Enum.Material.SmoothPlastic
+		streak.Transparency = 0.05
+		streak.CanCollide = false
+		streak.CanTouch = false
+		streak.CanQuery = false
+		streak.Massless = true
+		streak.Anchored = true
+		streak.CFrame = ropeCFrame(origin, targetPoint - origin)
+		streak.Parent = workspace
+		local startPos = origin
+		task.spawn(function()
+			local start = os.clock()
+			while streak.Parent and os.clock() - start < 2 do
+				local alpha = math.clamp((os.clock() - start) / 0.16, 0, 1)
+				local pos = startPos:Lerp(targetPoint, alpha)
+				streak.CFrame = ropeCFrame(pos, targetPoint - startPos)
+				if alpha >= 1 then
+					break
+				end
+				RunService.Heartbeat:Wait()
+			end
+			if streak.Parent then
+				spawnNutSplat(target, targetPoint, record, origin)
+				streak:Destroy()
+			end
+		end)
+	end
+end
+
 local VoiceCache = {}
 local function playVoiceSound()
 	local ids = Settings.VoiceIds
@@ -2104,17 +2168,6 @@ RunService:BindToRenderStep("BBMotion", Enum.RenderPriority.Last.Value, function
 	local side = Vector3.new(-H.Z, 0, H.X)
 	local up = Vector3.new(0, 1, 0)
 
-	local cam = workspace.CurrentCamera
-	if cam then
-		local shake = m.Kind == "blowjob" and 0.004 or 0.008
-		cam.CFrame = cam.CFrame
-			* CFrame.Angles(
-				math.sin(t * 5.2) * shake,
-				math.cos(t * 6.8) * shake * 0.6,
-				math.sin(t * 3.8) * shake * 0.5
-			)
-	end
-
 	if Settings.SexSounds ~= false then
 		if not m.NextVoice then
 			m.NextVoice = os.clock() + 0.5
@@ -2165,7 +2218,9 @@ RunService:BindToRenderStep("BBMotion", Enum.RenderPriority.Last.Value, function
 		local desiredButt = Vector3.new(localPos.X, localPos.Y - (m.ShaftDrop or 0.46), localPos.Z)
 			+ H * ((m.ShaftReach or 1.52) - 0.28)
 		local delta = desiredButt - (baseCF * (m.ButtLocal or Vector3.new(0, -0.1, 0.5)))
-		m.TargetHRP.CFrame = CFrame.new(baseCF.Position + delta) * rotCF
+		local aligned = CFrame.new(baseCF.Position + delta) * rotCF
+		local rock = H * (0.09 * thrust) + Vector3.new(0, 0.035 * math.sin(t * 10.4), 0)
+		m.TargetHRP.CFrame = CFrame.new(aligned.Position + rock) * (aligned - aligned.Position)
 
 		setJoint(m.TargetJoints, "LeftHip", CFrame.Angles(1.0, 0, -0.28))
 		setJoint(m.TargetJoints, "RightHip", CFrame.Angles(1.0, 0, 0.28))
@@ -2204,11 +2259,14 @@ RunService:BindToRenderStep("BBMotion", Enum.RenderPriority.Last.Value, function
 		local baseWorld = localPos + rootCF:VectorToWorldSpace(baseOffset)
 		local tipWorld = baseWorld + H * 1.05
 		local push = 0.35 * suck
-		local desiredHeadCenter = tipWorld + H * (0.38 - push)
-		local pitchVal = 0.62 + bob * 0.05
+		local pitchVal = 0.55 + bob * 0.04
 		local targetRot = CFrame.lookAt(Vector3.zero, -H) * CFrame.Angles(-pitchVal, 0, 0)
 		local headWorldOffset = targetRot:VectorToWorldSpace(m.HeadLocal or Vector3.new(0, 1.5, 0))
-		local targetPos = desiredHeadCenter - headWorldOffset
+		local headSize = m.HeadSize or Vector3.new(1.4, 1.4, 1.4)
+		local mouthLocal = Vector3.new(0, -headSize.Y * 0.08, -(headSize.Z * 0.5 + 0.04))
+		local mouthWorldOffset = targetRot:VectorToWorldSpace(mouthLocal)
+		local desiredMouth = tipWorld + H * (0.02 - push)
+		local targetPos = desiredMouth - (headWorldOffset + mouthWorldOffset)
 		m.TargetHRP.CFrame = CFrame.new(targetPos) * targetRot
 
 		setJoint(m.TargetJoints, "LeftHip", CFrame.Angles(1.35, 0, -0.15))
@@ -2223,7 +2281,7 @@ RunService:BindToRenderStep("BBMotion", Enum.RenderPriority.Last.Value, function
 		setJoint(m.TargetJoints, "Right Shoulder", CFrame.Angles(1.35, 0, 0.18))
 		setJoint(m.TargetJoints, "LeftElbow", CFrame.Angles(-0.6, 0, 0))
 		setJoint(m.TargetJoints, "RightElbow", CFrame.Angles(-0.6, 0, 0))
-		setJoint(m.TargetJoints, "Neck", CFrame.Angles(0.38 + bob * 0.3, 0, 0))
+		setJoint(m.TargetJoints, "Neck", CFrame.Angles(0.12 + bob * 0.16, 0, 0))
 
 		if m.Extra then
 			m.Extra.ArmPosed = true
@@ -2337,7 +2395,9 @@ RunService:BindToRenderStep("BBMotion", Enum.RenderPriority.Last.Value, function
 		local desiredButt = Vector3.new(localPos.X, localPos.Y - (m.ShaftDrop or 0.46), localPos.Z)
 			+ H * ((m.ShaftReach or 1.52) - 0.24)
 		local delta = desiredButt - (baseCF * (m.ButtLocal or Vector3.new(0, -0.1, 0.5)))
-		m.TargetHRP.CFrame = CFrame.new(baseCF.Position + delta) * rotCF
+		local aligned = CFrame.new(baseCF.Position + delta) * rotCF
+		local rock = H * (0.09 * thrust) + Vector3.new(0, 0.03 * math.sin(t * 10.4), 0)
+		m.TargetHRP.CFrame = CFrame.new(aligned.Position + rock) * (aligned - aligned.Position)
 
 		setJoint(m.TargetJoints, "LeftHip", CFrame.Angles(1.05, 0, -0.22))
 		setJoint(m.TargetJoints, "RightHip", CFrame.Angles(1.05, 0, 0.22))
@@ -2394,7 +2454,28 @@ UserInputService.InputBegan:Connect(function(input, processed)
 			if ActiveMotion and ActiveMotion.Model and ActiveMotion.Model.Parent then
 				NutOnTarget(record.Extra, ActiveMotion)
 			else
-				Nut(record.Extra)
+				local char = LocalPlayer.Character
+				local root = char and char:FindFirstChild("HumanoidRootPart")
+				local bestModel, bestRecord, bestDist = nil, nil, 30
+				if root then
+					for model, rec in pairs(CharacterRecords) do
+						if not rec.IsLocal and model.Parent then
+							local h = model:FindFirstChildOfClass("Humanoid")
+							local hrp = model:FindFirstChild("HumanoidRootPart")
+							if h and h.Health > 0 and hrp then
+								local dist = (hrp.Position - root.Position).Magnitude
+								if dist < bestDist then
+									bestModel, bestRecord, bestDist = model, rec, dist
+								end
+							end
+						end
+					end
+				end
+				if bestModel then
+					NutOnOther(record.Extra, bestModel, bestRecord)
+				else
+					Nut(record.Extra)
+				end
 			end
 		end
 	elseif input.KeyCode == PullKey then
@@ -2409,6 +2490,18 @@ UserInputService.InputBegan:Connect(function(input, processed)
 		ToggleMotion("missionary")
 	elseif input.KeyCode == StandingKey then
 		ToggleMotion("standing")
+	end
+end)
+
+RunService:BindToRenderStep("BBFirstPerson", Enum.RenderPriority.Last.Value, function()
+	local character = LocalPlayer.Character
+	local record = character and CharacterRecords[character]
+	if record and record.Extra and record.Extra.ExtraModel then
+		for _, d in ipairs(record.Extra.ExtraModel:GetDescendants()) do
+			if d:IsA("BasePart") then
+				d.LocalTransparencyModifier = 0
+			end
+		end
 	end
 end)
 
