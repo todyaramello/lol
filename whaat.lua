@@ -130,6 +130,32 @@ local TweenService = game:GetService("TweenService")
 local LastPantsTemplate
 local LastPantsTint
 local PantsColorCache = {}
+local Poses = {
+	{ Name = "up", Base = 80, Bend = 2 },
+	{ Name = "salute", Base = 35, Bend = 0 },
+	{ Name = "forward", Base = 5, Bend = 0 },
+	{ Name = "bent", Base = 80, Bend = -50 },
+}
+
+local function poseParams(name)
+	for _, pose in ipairs(Poses) do
+		if pose.Name == name then
+			return pose.Base, pose.Bend
+		end
+	end
+	return Poses[1].Base, Poses[1].Bend
+end
+
+local function nextPoseName(name)
+	for i, pose in ipairs(Poses) do
+		if pose.Name == name then
+			return Poses[i % #Poses + 1].Name
+		end
+	end
+	return Poses[1].Name
+end
+
+local LocalPose = Settings.Pose or "up"
 
 local function getPantsInfo(character)
 	local pants = character:FindFirstChildOfClass("Pants")
@@ -392,6 +418,8 @@ local function AddExtra(Model)
 		Hand = hand,
 		HandJoint = handJoint,
 		Uncut = uncut,
+		PoseBase = poseParams(LocalPose),
+		PoseBend = select(2, poseParams(LocalPose)),
 		Pods = pods,
 		Base = basePoint,
 		HiddenParts = hiddenParts,
@@ -513,8 +541,8 @@ local function AddExtra(Model)
 		state.Lift = state.Lift + (state.LiftTarget - state.Lift) * math.min(dt * 9, 1)
 		local t = state.Lift
 		local s = t * t * (3 - 2 * t)
-		local baseAngle = math.rad(-5 + 80 * s)
-		local bend = math.rad(-50 + 51 * s)
+		local baseAngle = math.rad(-5 + (state.PoseBase + 5) * s)
+		local bend = math.rad(-50 + (state.PoseBend + 50) * s)
 		local length = 0.42 + 0.63 * s
 		local width = 0.17 + 0.12 * s
 		local pitch = baseAngle + math.clamp(state.PitchSpring.Position, -0.5, 0.5)
@@ -830,10 +858,23 @@ local function ToggleStroke()
 	end
 end
 
+local function SetPose(name)
+	LocalPose = name
+	if Settings then
+		Settings.Pose = name
+	end
+	local base, bend = poseParams(name)
+	for _, state in ipairs(ExtraList) do
+		state.PoseBase = base
+		state.PoseBend = bend
+	end
+end
+
 local GenderKey = parseKey("GenderKey", Enum.KeyCode.B)
 local StyleKey = parseKey("StyleKey", Enum.KeyCode.C)
 local PantsKey = parseKey("PantsKey", Enum.KeyCode.P)
 local StrokeKey = parseKey("StrokeKey", Enum.KeyCode.J)
+local PoseKey = parseKey("PoseKey", Enum.KeyCode.H)
 
 UserInputService.InputBegan:Connect(function(input, processed)
 	if processed then
@@ -850,6 +891,8 @@ UserInputService.InputBegan:Connect(function(input, processed)
 		SetPants(not LocalPants)
 	elseif input.KeyCode == StrokeKey then
 		ToggleStroke()
+	elseif input.KeyCode == PoseKey then
+		SetPose(nextPoseName(LocalPose))
 	end
 end)
 
