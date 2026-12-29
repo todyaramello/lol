@@ -277,7 +277,7 @@ local function AddExtra(Model)
 		state.Lift = state.Lift + (state.LiftTarget - state.Lift) * math.min(dt * 9, 1)
 		local t = state.Lift
 		local s = t * t * (3 - 2 * t)
-		local angle = math.rad(-55 + 85 * s)
+		local angle = math.rad(-30 + 62 * s)
 		local length = 0.42 + 0.63 * s
 		local width = 0.17 + 0.12 * s
 		local pitch = angle + math.clamp(state.PitchSpring.Position, -0.5, 0.5)
@@ -307,17 +307,15 @@ local function AddExtra(Model)
 		glansTipJoint.C0 = CFrame.new(0, 0, -(length / 2 + glansLength * 0.78))
 
 		if state.Uncut then
-			local hoodWidth = width * (1.1 + 0.06 * s)
-			local hoodLength = width * (1.2 - 0.28 * s)
-			local coveredZ = length / 2 + width * 0.45
-			local retractedZ = length / 2 - width * 0.55
-			local hoodZ = coveredZ + (retractedZ - coveredZ) * s
+			local hoodWidth = width * 1.22
+			local hoodLength = width * 1.16
+			local hoodZ = length / 2 + width * 0.48
 			state.Hood.Size = Vector3.new(hoodWidth, hoodWidth, hoodLength)
 			state.HoodJoint.C0 = CFrame.new(0, 0, -hoodZ)
-			local hoodTipWidth = width * (0.52 - 0.08 * s)
-			local hoodTipLength = width * (0.55 - 0.12 * s)
+			local hoodTipWidth = width * 0.62
+			local hoodTipLength = width * 0.6
 			state.HoodTip.Size = Vector3.new(hoodTipWidth, hoodTipWidth, hoodTipLength)
-			state.HoodTipJoint.C0 = CFrame.new(0, 0, -(hoodZ + hoodLength * 0.4))
+			state.HoodTipJoint.C0 = CFrame.new(0, 0, -(hoodZ + hoodLength * 0.45))
 		end
 
 		local swayX = math.clamp(state.SwaySpring.Position, -1.2, 1.2) * 0.22
@@ -495,9 +493,17 @@ local function SetStyle(style)
 	local character = LocalPlayer.Character
 	local record = character and CharacterRecords[character]
 	if record and record.Extra then
-		RemoveExtra(record.Extra)
+		local old = record.Extra
+		local lift = old.Lift
+		local liftTarget = old.LiftTarget
+		RemoveExtra(old)
 		record.Extra = nil
 		UpdateCharacter(character)
+		if record.Extra then
+			record.Extra.Lift = lift
+			record.Extra.LiftTarget = liftTarget
+			record.Extra:Update(0)
+		end
 	end
 end
 
