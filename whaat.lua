@@ -129,6 +129,7 @@ local LocalPants = Settings.Pants ~= false
 local TweenService = game:GetService("TweenService")
 local LastPantsTemplate
 local LastPantsTint
+local PantsColorCache = {}
 
 local function getPantsInfo(character)
 	local pants = character:FindFirstChildOfClass("Pants")
@@ -158,27 +159,55 @@ local function ensurePants(character, template, tint)
 	end
 end
 
-local function addPantsDecals(part, template, tint)
+local function samplePantsColor(template)
 	if not (template and template ~= "") then
-		return
+		return nil
 	end
-	for _, face in ipairs({ Enum.NormalId.Front, Enum.NormalId.Back, Enum.NormalId.Left, Enum.NormalId.Right, Enum.NormalId.Top, Enum.NormalId.Bottom }) do
-		local decal = Instance.new("Decal")
-		decal.Name = "PantsTexture"
-		decal.Face = face
-		decal.Texture = template
-		if tint then
-			decal.Color3 = tint
+	local cached = PantsColorCache[template]
+	if cached ~= nil then
+		if cached == false then
+			return nil
 		end
-		decal.Parent = part
+		return cached
 	end
+	local ok, color = pcall(function()
+		local assetService = game:GetService("AssetService")
+		local image = assetService:CreateEditableImageAsync(Content.fromUri(template))
+		local size = image.Size
+		local buffer = image:ReadPixelsBuffer(Vector2.zero, size)
+		image:Destroy()
+		local byteCount = buffer.len(buffer)
+		if byteCount ~= size.X * size.Y * 4 then
+			return nil
+		end
+		local r, g, b, count = 0, 0, 0, 0
+		for i = 0, byteCount - 4, 4 do
+			local red = buffer.readu8(i)
+			local green = buffer.readu8(i + 1)
+			local blue = buffer.readu8(i + 2)
+			local alpha = buffer.readu8(i + 3)
+			if alpha > 128 and not (red > 238 and green > 238 and blue > 238) then
+				r = r + red * alpha
+				g = g + green * alpha
+				b = b + blue * alpha
+				count = count + alpha
+			end
+		end
+		if count == 0 then
+			return nil
+		end
+		return Color3.fromRGB(r / count, g / count, b / count)
+	end)
+	if ok and typeof(color) == "Color3" then
+		PantsColorCache[template] = color
+		return color
+	end
+	PantsColorCache[template] = false
+	return nil
 end
 
-local function pantsColorFor(template)
-	if template then
-		return Color3.new(1, 1, 1)
-	end
-	return Settings.PantsColor or Color3.fromRGB(52, 56, 72)
+local function resolvePantsColor(template)
+	return samplePantsColor(template) or Settings.PantsColor or Color3.fromRGB(52, 56, 72)
 end
 
 local function makeExtraPart(name, size, color, parent)
@@ -206,6 +235,42 @@ local function makePartJoint(name, part0, part1)
 	joint.Part1 = part1
 	joint.Parent = part1
 	return joint
+end
+
+local function buildFallingPants(character, pelvis, color)
+	local parts = {}
+	local function addPart(size, cf)
+		local p = Instance.new("Part")
+		p.Name = "FallingPants"
+		p.Size = size
+		p.CFrame = cf
+		p.Anchored = true
+		p.CanCollide = false
+		p.CanTouch = false
+		p.CanQuery = false
+		p.Massless = true
+		p.Material = Enum.Material.SmoothPlastic
+		p.Color = color
+		p.TopSurface = Enum.SurfaceType.Smooth
+		p.BottomSurface = Enum.SurfaceType.Smooth
+		p.Parent = character
+		table.insert(parts, p)
+		return p
+	end
+	local hipHeight = math.clamp(pelvis.Size.Y * 1.1, 0.7, 1.9)
+	addPart(
+		Vector3.new(pelvis.Size.X + 0.12, hipHeight, pelvis.Size.Z + 0.12),
+		pelvis.CFrame * CFrame.new(0, -pelvis.Size.Y * 0.5 + hipHeight * 0.38, 0)
+	)
+	for _, name in ipairs({ "LeftUpperLeg", "RightUpperLeg", "Left Leg", "Right Leg" }) do
+		local leg = character:FindFirstChild(name)
+		if leg and leg:IsA("BasePart") then
+			local h = leg.Size.Y * 0.72
+			local top = leg.CFrame * CFrame.new(0, leg.Size.Y * 0.5, 0)
+			addPart(Vector3.new(leg.Size.X + 0.1, h, leg.Size.Z + 0.1), top * CFrame.new(0, -h * 0.5, 0))
+		end
+	end
+	return parts
 end
 
 local function AddExtra(Model)
@@ -272,6 +337,10 @@ local function AddExtra(Model)
 		hoodRimJoint = makePartJoint("HoodRimJoint", stemB, hoodRim)
 	end
 
+	local hand = makeExtraPart("Hand", Vector3.new(0.2, 0.2, 0.14), skin:Lerp(Color3.fromRGB(120, 70, 55), 0.08), model)
+	hand.Transparency = 1
+	local handJoint = makePartJoint("HandJoint", stemB, hand)
+
 	local pods = {}
 	local podDefs = {
 		{ Name = "LeftPod", Offset = Vector3.new(-0.145, basePoint.Y - 0.16, -half.Z - 0.01) },
@@ -320,6 +389,8 @@ local function AddExtra(Model)
 		HoodTipJoint = hoodTipJoint,
 		HoodRim = hoodRim,
 		HoodRimJoint = hoodRimJoint,
+		Hand = hand,
+		HandJoint = handJoint,
 		Uncut = uncut,
 		Pods = pods,
 		Base = basePoint,
@@ -327,6 +398,8 @@ local function AddExtra(Model)
 		PantsOn = false,
 		Lift = 0,
 		LiftTarget = 0,
+		Stroking = false,
+		StrokePhase = 0,
 		PitchSpring = SpringClass.new(0),
 		RollSpring = SpringClass.new(0),
 		SwaySpring = SpringClass.new(0),
@@ -347,10 +420,10 @@ local function AddExtra(Model)
 	if LocalPants then
 		local template, tint = getPantsInfo(Model)
 		ensurePants(Model, template, tint)
-		local bulge = makeExtraPart("PantsBulge", Vector3.new(0.36, 0.46, 0.24), pantsColorFor(template), model)
-		addPantsDecals(bulge, template, tint)
+		local pantsColor = resolvePantsColor(template)
+		local bulge = makeExtraPart("PantsBulge", Vector3.new(0.3, 0.4, 0.2), pantsColor, model)
 		local bulgeJoint = makePartJoint("PantsBulgeJoint", pelvis, bulge)
-		bulgeJoint.C0 = CFrame.new(0, -half.Y * 0.45, -half.Z + 0.02)
+		bulgeJoint.C0 = CFrame.new(0, -half.Y * 0.42, -half.Z + 0.03)
 		state.PantsPart = bulge
 		state.PantsJoint = bulgeJoint
 		state.PantsOn = true
@@ -373,44 +446,30 @@ local function AddExtra(Model)
 			part.Transparency = 0
 		end
 		local pelvisPart = state.Pelvis
-		local halfSize = pelvisPart.Size * 0.5
 		local template, tint, pantsInstance = getPantsInfo(state.Model)
 		if pantsInstance and pantsInstance.Parent == state.Model then
 			pantsInstance:Destroy()
 		end
-		local tweenInfo = TweenInfo.new(0.75, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
-		local shell = Instance.new("Part")
-		shell.Name = "PantsShell"
-		shell.Size = Vector3.new(pelvisPart.Size.X + 0.16, 1.05, pelvisPart.Size.Z + 0.16)
-		shell.CFrame = pelvisPart.CFrame * CFrame.new(0, -halfSize.Y - 0.22, 0)
-		shell.Anchored = true
-		shell.CanCollide = false
-		shell.CanTouch = false
-		shell.CanQuery = false
-		shell.Massless = true
-		shell.Material = Enum.Material.SmoothPlastic
-		shell.TopSurface = Enum.SurfaceType.Smooth
-		shell.BottomSurface = Enum.SurfaceType.Smooth
-		shell.Color = pantsColorFor(template)
-		addPantsDecals(shell, template, tint)
-		shell.Parent = state.Model
-		local shellTarget = shell.CFrame * CFrame.new(0.1, -3, -0.15) * CFrame.Angles(math.rad(25), 0, math.rad(12))
-		TweenService:Create(shell, tweenInfo, { CFrame = shellTarget, Transparency = 1 }):Play()
-		task.delay(0.85, function()
-			if shell then
-				shell:Destroy()
-			end
-		end)
-		local part = state.PantsPart
-		if part and part.Parent then
+		local color = resolvePantsColor(template)
+		local parts = buildFallingPants(state.Model, pelvisPart, color)
+		local bulge = state.PantsPart
+		if bulge and bulge.Parent then
+			table.insert(parts, bulge)
 			if state.PantsJoint then
 				state.PantsJoint:Destroy()
 				state.PantsJoint = nil
 			end
-			part.Anchored = true
-			local target = part.CFrame * CFrame.new(0.06, -2.6, -0.2) * CFrame.Angles(math.rad(30), 0, math.rad(10))
-			TweenService:Create(part, tweenInfo, { CFrame = target, Transparency = 1 }):Play()
-			task.delay(0.85, function()
+			bulge.Anchored = true
+		end
+		local pivot = pelvisPart.CFrame * CFrame.new(0, -pelvisPart.Size.Y * 0.5, 0)
+		local endPivot = pivot * CFrame.new(0.08, -3.2, -0.2) * CFrame.Angles(math.rad(18), 0, math.rad(8))
+		local tweenInfo = TweenInfo.new(0.8, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+		for _, part in ipairs(parts) do
+			local relative = pivot:ToObjectSpace(part.CFrame)
+			local target = endPivot * relative
+			local tween = TweenService:Create(part, tweenInfo, { CFrame = target, Transparency = 1 })
+			tween:Play()
+			task.delay(0.9, function()
 				if part then
 					part:Destroy()
 				end
@@ -436,6 +495,12 @@ local function AddExtra(Model)
 		local walk = math.sin(state.WalkPhase) * speedFactor
 		local walkBounce = math.cos(state.WalkPhase * 2.5) * speedFactor
 
+		if state.Stroking then
+			state.StrokePhase = state.StrokePhase + dt * 7.5
+			state.PitchSpring:Impulse(math.sin(state.StrokePhase) * dt * 10)
+			state.BounceSpring:Impulse(math.sin(state.StrokePhase * 2) * dt * 6)
+		end
+
 		state.PitchSpring:TimeSkip(dt)
 		state.PitchSpring:Impulse(localDv.Z * 0.16 - localDv.Y * 0.14 - walk * dt * 9)
 		state.RollSpring:TimeSkip(dt)
@@ -448,8 +513,8 @@ local function AddExtra(Model)
 		state.Lift = state.Lift + (state.LiftTarget - state.Lift) * math.min(dt * 9, 1)
 		local t = state.Lift
 		local s = t * t * (3 - 2 * t)
-		local baseAngle = math.rad(-5 + 35 * s)
-		local bend = math.rad(-50 + 52 * s)
+		local baseAngle = math.rad(-5 + 80 * s)
+		local bend = math.rad(-50 + 51 * s)
 		local length = 0.42 + 0.63 * s
 		local width = 0.17 + 0.12 * s
 		local pitch = baseAngle + math.clamp(state.PitchSpring.Position, -0.5, 0.5)
@@ -508,6 +573,17 @@ local function AddExtra(Model)
 			local hoodRimLength = width * 0.5
 			state.HoodRim.Size = Vector3.new(hoodRimWidth, hoodRimWidth, hoodRimLength)
 			state.HoodRimJoint.C0 = CFrame.new(0, 0, -(front + width * 1.18))
+		end
+
+		local handVisible = state.Stroking and not state.PantsOn
+		state.Hand.Transparency = handVisible and 0 or 1
+		if handVisible then
+			local squeeze = 1 + 0.06 * math.sin(state.StrokePhase * 2)
+			state.Hand.Size = Vector3.new(width * 1.28 * squeeze, width * 1.28 * squeeze, width * 0.82)
+			local strokeT = 0.5 - 0.5 * math.cos(state.StrokePhase)
+			local startZ = -(front - lenB * 0.35)
+			local endZ = -(front + width * 1.02)
+			state.HandJoint.C0 = CFrame.new(0, 0, startZ + (endZ - startZ) * strokeT)
 		end
 
 		local swayX = math.clamp(state.SwaySpring.Position, -1.4, 1.4) * 0.3
@@ -738,9 +814,26 @@ local function SetPants(on)
 	end
 end
 
+local function ToggleStroke()
+	local character = LocalPlayer.Character
+	local record = character and CharacterRecords[character]
+	if not (record and record.Extra) then
+		return
+	end
+	local extra = record.Extra
+	extra.Stroking = not extra.Stroking
+	extra.StrokePhase = 0
+	if extra.Stroking then
+		extra.LiftTarget = 1
+	else
+		extra.LiftTarget = 0
+	end
+end
+
 local GenderKey = parseKey("GenderKey", Enum.KeyCode.B)
 local StyleKey = parseKey("StyleKey", Enum.KeyCode.C)
 local PantsKey = parseKey("PantsKey", Enum.KeyCode.P)
+local StrokeKey = parseKey("StrokeKey", Enum.KeyCode.J)
 
 UserInputService.InputBegan:Connect(function(input, processed)
 	if processed then
@@ -755,6 +848,8 @@ UserInputService.InputBegan:Connect(function(input, processed)
 		SetStyle(LocalStyle == "uncut" and "cut" or "uncut")
 	elseif input.KeyCode == PantsKey then
 		SetPants(not LocalPants)
+	elseif input.KeyCode == StrokeKey then
+		ToggleStroke()
 	end
 end)
 
