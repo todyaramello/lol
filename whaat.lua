@@ -274,39 +274,61 @@ local function makePartJoint(name, part0, part1)
 end
 
 local function buildFallingPants(character, pelvis, color)
+	local clone = Instance.new("Model")
+	clone.Name = "FallingPants"
+	local pivot = pelvis.CFrame * CFrame.new(0, -pelvis.Size.Y * 0.5, 0)
 	local parts = {}
-	local function addPart(size, cf)
-		local p = Instance.new("Part")
-		p.Name = "FallingPants"
-		p.Size = size
-		p.CFrame = cf
-		p.Anchored = true
-		p.CanCollide = false
-		p.CanTouch = false
-		p.CanQuery = false
-		p.Massless = true
-		p.Material = Enum.Material.SmoothPlastic
-		p.Color = color
-		p.TopSurface = Enum.SurfaceType.Smooth
-		p.BottomSurface = Enum.SurfaceType.Smooth
-		p.Parent = character
-		table.insert(parts, p)
-		return p
-	end
-	local hipHeight = math.clamp(pelvis.Size.Y * 1.1, 0.7, 1.9)
-	addPart(
-		Vector3.new(pelvis.Size.X + 0.12, hipHeight, pelvis.Size.Z + 0.12),
-		pelvis.CFrame * CFrame.new(0, -pelvis.Size.Y * 0.5 + hipHeight * 0.38, 0)
-	)
-	for _, name in ipairs({ "LeftUpperLeg", "RightUpperLeg", "Left Leg", "Right Leg" }) do
-		local leg = character:FindFirstChild(name)
-		if leg and leg:IsA("BasePart") then
-			local h = leg.Size.Y * 0.72
-			local top = leg.CFrame * CFrame.new(0, leg.Size.Y * 0.5, 0)
-			addPart(Vector3.new(leg.Size.X + 0.1, h, leg.Size.Z + 0.1), top * CFrame.new(0, -h * 0.5, 0))
+	local names = {
+		"Torso",
+		"LowerTorso",
+		"Left Leg",
+		"Right Leg",
+		"LeftUpperLeg",
+		"RightUpperLeg",
+		"LeftLowerLeg",
+		"RightLowerLeg",
+		"LeftFoot",
+		"RightFoot",
+	}
+	for _, name in ipairs(names) do
+		local original = character:FindFirstChild(name)
+		if original and original:IsA("BasePart") then
+			local p = original:Clone()
+			for _, child in ipairs(p:GetChildren()) do
+				if
+					child:IsA("JointInstance")
+					or child:IsA("Motor6D")
+					or child:IsA("Weld")
+					or child:IsA("WeldConstraint")
+					or child:IsA("Attachment")
+					or child:IsA("Constraint")
+				then
+					child:Destroy()
+				end
+			end
+			p.Anchored = true
+			p.CanCollide = false
+			p.CanTouch = false
+			p.CanQuery = false
+			p.Massless = true
+			p.Color = color
+			p.Parent = clone
+			table.insert(parts, p)
 		end
 	end
-	return parts
+	if #parts == 0 then
+		clone:Destroy()
+		return parts, pivot, nil
+	end
+	local pants = character:FindFirstChildOfClass("Pants")
+	if pants then
+		local pantsClone = pants:Clone()
+		pantsClone.Parent = clone
+	end
+	local humanoid = Instance.new("Humanoid")
+	humanoid.Parent = clone
+	clone.Parent = workspace
+	return parts, pivot, clone
 end
 
 local function AddExtra(Model)
@@ -383,7 +405,30 @@ local function AddExtra(Model)
 				side = -1
 			end
 			if side then
-				table.insert(armJoints, { Joint = desc, BaseC0 = desc.C0, Part0 = desc.Part0, Side = side })
+				local upper = desc.Part1
+				local entry = {
+					Joint = desc,
+					BaseC0 = desc.C0,
+					Part0 = desc.Part0,
+					Side = side,
+					Upper = upper,
+					UpperLength = upper.Size.Y,
+					LowerLength = 0,
+				}
+				local elbowName = side == 1 and "RightElbow" or "LeftElbow"
+				local elbow = upper:FindFirstChild(elbowName)
+				if elbow and elbow:IsA("Motor6D") and elbow.Part1 then
+					entry.Elbow = elbow
+					entry.BaseElbowC0 = elbow.C0
+					entry.Lower = elbow.Part1
+					entry.LowerLength = entry.Lower.Size.Y
+					local wristName = side == 1 and "RightWrist" or "LeftWrist"
+					local wrist = entry.Lower:FindFirstChild(wristName)
+					if wrist and wrist:IsA("Motor6D") and wrist.Part1 then
+						entry.LowerLength = entry.LowerLength + wrist.Part1.Size.Y * 0.5
+					end
+				end
+				table.insert(armJoints, entry)
 			end
 		end
 	end
@@ -471,12 +516,6 @@ local function AddExtra(Model)
 	if LocalPants then
 		local template, tint = getPantsInfo(Model)
 		ensurePants(Model, template, tint)
-		local pantsColor = resolvePantsColor(template, tint)
-		local bulge = makeExtraPart("PantsBulge", Vector3.new(0.3, 0.4, 0.2), pantsColor, model)
-		local bulgeJoint = makePartJoint("PantsBulgeJoint", pelvis, bulge)
-		bulgeJoint.C0 = CFrame.new(0, -half.Y * 0.42, -half.Z + 0.03)
-		state.PantsPart = bulge
-		state.PantsJoint = bulgeJoint
 		state.PantsOn = true
 		for _, part in ipairs(hiddenParts) do
 			part.Transparency = 1
@@ -498,31 +537,22 @@ local function AddExtra(Model)
 		end
 		local pelvisPart = state.Pelvis
 		local template, tint, pantsInstance = getPantsInfo(state.Model)
+		local color = resolvePantsColor(template, tint)
+		local parts, pivot, clone = buildFallingPants(state.Model, pelvisPart, color)
 		if pantsInstance and pantsInstance.Parent == state.Model then
 			pantsInstance:Destroy()
 		end
-		local color = resolvePantsColor(template, tint)
-		local parts = buildFallingPants(state.Model, pelvisPart, color)
-		local bulge = state.PantsPart
-		if bulge then
-			if state.PantsJoint then
-				state.PantsJoint:Destroy()
-				state.PantsJoint = nil
-			end
-			bulge:Destroy()
-			state.PantsPart = nil
-		end
-		local pivot = pelvisPart.CFrame * CFrame.new(0, -pelvisPart.Size.Y * 0.5, 0)
-		local endPivot = pivot * CFrame.new(0.08, -3.2, -0.2) * CFrame.Angles(math.rad(18), 0, math.rad(8))
+		local endPivot = pivot * CFrame.new(0.08, -4.5, -0.15) * CFrame.Angles(math.rad(15), 0, math.rad(6))
 		local tweenInfo = TweenInfo.new(0.8, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
 		for _, part in ipairs(parts) do
 			local relative = pivot:ToObjectSpace(part.CFrame)
 			local target = endPivot * relative
-			local tween = TweenService:Create(part, tweenInfo, { CFrame = target, Transparency = 1 })
-			tween:Play()
-			task.delay(0.9, function()
-				if part then
-					part:Destroy()
+			TweenService:Create(part, tweenInfo, { CFrame = target }):Play()
+		end
+		if clone then
+			task.delay(0.95, function()
+				if clone then
+					clone:Destroy()
 				end
 			end)
 		end
@@ -547,9 +577,9 @@ local function AddExtra(Model)
 		local walkBounce = math.cos(state.WalkPhase * 2.5) * speedFactor
 
 		if state.Stroking then
-			state.StrokePhase = state.StrokePhase + dt * 7.5
-			state.PitchSpring:Impulse(math.sin(state.StrokePhase) * dt * 10)
-			state.BounceSpring:Impulse(math.sin(state.StrokePhase * 2) * dt * 6)
+			state.StrokePhase = state.StrokePhase + dt * 8.5
+			state.PitchSpring:Impulse(math.sin(state.StrokePhase) * dt * 12)
+			state.BounceSpring:Impulse(math.sin(state.StrokePhase * 2) * dt * 7)
 		end
 
 		state.PitchSpring:TimeSkip(dt)
@@ -570,15 +600,15 @@ local function AddExtra(Model)
 		local strokeSway = state.Stroking and math.cos(state.StrokePhase) or 0
 		local baseAngle = math.rad(-5 + (state.SmoothBase + 5) * s)
 		local bend = math.rad(-50 + (state.SmoothBend + 50) * s)
-		local length = (0.42 + 0.63 * s) * (1 + 0.07 * strokeWave)
+		local length = (0.42 + 0.63 * s) * (1 + 0.1 * strokeWave)
 		local width = 0.17 + 0.12 * s
-		local pitch = baseAngle + math.clamp(state.PitchSpring.Position, -0.5, 0.5) + strokeWave * 0.12
-		local roll = (math.clamp(state.RollSpring.Position, -0.45, 0.45) + strokeSway * 0.18) * 0.8
+		local pitch = baseAngle + math.clamp(state.PitchSpring.Position, -0.5, 0.5) + strokeWave * 0.16
+		local roll = (math.clamp(state.RollSpring.Position, -0.45, 0.45) + strokeSway * 0.22) * 0.8
 
 		local lenA = length * 0.48
 		local lenB = length * 0.52
 		state.StemA.Size = Vector3.new(width, width, lenA)
-		state.StemAJoint.C0 = CFrame.new(basePoint + Vector3.new(0, 0, -0.06 * strokeWave)) * CFrame.Angles(pitch, 0, roll) * CFrame.new(0, 0, -lenA / 2)
+		state.StemAJoint.C0 = CFrame.new(basePoint + Vector3.new(0, 0, -0.1 * strokeWave)) * CFrame.Angles(pitch, 0, roll) * CFrame.new(0, 0, -lenA / 2)
 
 		local widthB = width * 0.95
 		local overlap = width * 0.12
@@ -633,30 +663,60 @@ local function AddExtra(Model)
 		local posing = state.Stroking and not state.PantsOn and #state.ArmJoints > 0
 		if posing then
 			local strokeT = 0.5 - 0.5 * math.cos(state.StrokePhase)
-			local startZ = -(front - lenB * 0.3)
-			local endZ = -(front + width * 0.85)
+			local startZ = -(front - lenB * 0.35)
+			local endZ = -(front + width * 0.9)
 			local gripZ = startZ + (endZ - startZ) * strokeT
 			local stemBCF = state.StemB.CFrame
-			local gripCenter = stemBCF * CFrame.new(0, 0, gripZ)
 			for _, arm in ipairs(state.ArmJoints) do
 				local joint = arm.Joint
 				local part0 = arm.Part0
 				if joint.Parent and part0 and part0.Parent then
 					local origin = (part0.CFrame * arm.BaseC0).Position
-					local target = (gripCenter * CFrame.new(arm.Side * width * 0.55, 0, 0)).Position
-					local dir = target - origin
-					if dir.Magnitude > 0.05 then
-						dir = dir.Unit
-						local right = part0.CFrame.RightVector
-						local xAxis = right - dir * right:Dot(dir)
-						if xAxis.Magnitude < 0.1 then
-							xAxis = Vector3.xAxis
+					local target = (stemBCF * CFrame.new(arm.Side * width * 0.5, 0, gripZ)).Position
+					local toTarget = target - origin
+					local elbowJoint = arm.Elbow
+					local hasLower = elbowJoint and elbowJoint.Parent and arm.Lower and arm.Lower.Parent
+					local aLen = arm.UpperLength
+					local bLen = arm.LowerLength
+					if toTarget.Magnitude > 0.05 then
+						local dir = toTarget.Unit
+						local refRight = part0.CFrame.RightVector
+						local function armCFrame(pos, armDir)
+							local x = refRight - armDir * refRight:Dot(armDir)
+							if x.Magnitude < 0.05 then
+								x = armDir:Cross(Vector3.new(0, 1, 0))
+							end
+							if x.Magnitude < 0.05 then
+								x = Vector3.xAxis
+							end
+							x = x.Unit
+							local y = -armDir
+							return CFrame.fromMatrix(pos, x, y, x:Cross(y))
 						end
-						xAxis = xAxis.Unit
-						local yAxis = -dir
-						local zAxis = xAxis:Cross(yAxis)
-						local desired = CFrame.fromMatrix(origin, xAxis, yAxis, zAxis)
-						joint.C0 = part0.CFrame:Inverse() * desired
+						local upperCF = armCFrame(origin, dir)
+						if hasLower and bLen > 0.01 then
+							local dist = math.clamp(toTarget.Magnitude, math.abs(aLen - bLen) + 0.05, aLen + bLen - 0.05)
+							local cosA = math.clamp((aLen * aLen + dist * dist - bLen * bLen) / (2 * aLen * dist), -1, 1)
+							local sinA = math.sqrt(math.max(1 - cosA * cosA, 0))
+							local pole = part0.CFrame.RightVector * arm.Side - part0.CFrame.UpVector
+							pole = pole - dir * pole:Dot(dir)
+							if pole.Magnitude < 0.05 then
+								pole = Vector3.new(0, -1, 0)
+							end
+							pole = pole.Unit
+							local elbowDir = (dir * cosA + pole * sinA).Unit
+							local elbowPos = origin + elbowDir * aLen
+							upperCF = armCFrame(origin, elbowDir)
+							local lowerDir = target - elbowPos
+							if lowerDir.Magnitude > 0.02 then
+								lowerDir = lowerDir.Unit
+							else
+								lowerDir = dir
+							end
+							local lowerCF = armCFrame(elbowPos, lowerDir)
+							elbowJoint.C0 = upperCF:Inverse() * lowerCF
+						end
+						joint.C0 = part0.CFrame:Inverse() * upperCF
 					end
 				end
 			end
@@ -665,6 +725,9 @@ local function AddExtra(Model)
 			for _, arm in ipairs(state.ArmJoints) do
 				if arm.Joint then
 					arm.Joint.C0 = arm.BaseC0
+				end
+				if arm.Elbow and arm.BaseElbowC0 then
+					arm.Elbow.C0 = arm.BaseElbowC0
 				end
 			end
 			state.ArmPosed = false
@@ -688,6 +751,9 @@ local function RemoveExtra(state)
 			if arm.Joint then
 				arm.Joint.C0 = arm.BaseC0
 			end
+			if arm.Elbow and arm.BaseElbowC0 then
+				arm.Elbow.C0 = arm.BaseElbowC0
+			end
 		end
 		state.ArmPosed = false
 	end
@@ -704,6 +770,8 @@ local function RemoveExtra(state)
 	end
 end
 
+local NutGravity = 196.2
+
 local function Nut(state)
 	if not (state and state.ExtraModel) or state.PantsOn then
 		return
@@ -715,28 +783,86 @@ local function Nut(state)
 	local width = stemB.Size.X / 0.95
 	local front = stemB.Size.Z / 2
 	local origin = (stemB.CFrame * CFrame.new(0, 0, -(front + width * 1.02))).Position
-	local dir = (stemB.CFrame * CFrame.new(0, 0, -1)).Position - stemB.CFrame.Position
-	for _ = 1, 12 do
+	local dir = ((stemB.CFrame * CFrame.new(0, 0, -1)).Position - stemB.CFrame.Position).Unit
+
+	local rayParams = RaycastParams.new()
+	rayParams.FilterType = Enum.RaycastFilterType.Exclude
+	rayParams.FilterDescendantsInstances = { state.Model }
+	local probe = Vector3.new(origin.X + dir.X * 1.8, origin.Y + 0.5, origin.Z + dir.Z * 1.8)
+	local hit = workspace:Raycast(probe, Vector3.new(0, -80, 0), rayParams)
+	local floorPos = hit and hit.Position or Vector3.new(probe.X, origin.Y - 4, probe.Z)
+
+	local poolPart = state.PoolPart
+	local poolRadius
+	if poolPart and poolPart.Parent and state.PoolFloor then
+		poolRadius = math.min((state.PoolRadius or 0.5) + 0.32, 3.4)
+		state.PoolRadius = poolRadius
+		local newHeight = 0.06 + poolRadius * 0.022
+		local newCF = CFrame.new(state.PoolFloor + Vector3.new(0, 0.03 + newHeight * 0.5, 0)) * CFrame.Angles(0, 0, math.rad(90))
+		TweenService:Create(poolPart, TweenInfo.new(0.4, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			Size = Vector3.new(newHeight, poolRadius * 2, poolRadius * 2),
+			CFrame = newCF,
+		}):Play()
+	else
+		poolRadius = 0.5
+		state.PoolRadius = poolRadius
+		state.PoolFloor = floorPos
+		local pool = Instance.new("Part")
+		pool.Name = "Pool"
+		pool.Shape = Enum.PartType.Cylinder
+		local h = 0.06 + poolRadius * 0.022
+		pool.Size = Vector3.new(h, poolRadius * 2, poolRadius * 2)
+		pool.CFrame = CFrame.new(floorPos + Vector3.new(0, 0.03 + h * 0.5, 0)) * CFrame.Angles(0, 0, math.rad(90))
+		pool.Color = Color3.fromRGB(245, 246, 250)
+		pool.Material = Enum.Material.SmoothPlastic
+		pool.Transparency = 0.06
+		pool.Anchored = true
+		pool.CanCollide = false
+		pool.CanTouch = false
+		pool.CanQuery = false
+		pool.Parent = workspace
+		state.PoolPart = pool
+	end
+
+	local poolPos = state.PoolFloor
+	state.Drops = state.Drops or {}
+	local drops = state.Drops
+	for _ = 1, 26 do
 		local drop = Instance.new("Part")
 		drop.Name = "Drop"
 		drop.Shape = Enum.PartType.Ball
-		local s = 0.55 + math.random() * 0.9
-		drop.Size = Vector3.new(0.06 * s, 0.06 * s, 0.06 * s)
+		local s = 0.5 + math.random() * 0.95
+		drop.Size = Vector3.new(0.07 * s, 0.07 * s, 0.07 * s)
 		drop.Color = Color3.fromRGB(245, 246, 250)
 		drop.Material = Enum.Material.SmoothPlastic
-		drop.Transparency = 0.05
+		drop.Transparency = 0.04
+		drop.Anchored = true
 		drop.CanCollide = false
 		drop.CanTouch = false
 		drop.CanQuery = false
 		drop.Position = origin
 		drop.Parent = workspace
-		drop.AssemblyLinearVelocity = dir * (9 + math.random() * 14)
-			+ Vector3.new((math.random() - 0.5) * 3.5, (math.random() - 0.3) * 4.5, (math.random() - 0.5) * 3.5)
-		task.delay(1.6, function()
-			if drop then
-				drop:Destroy()
+		local spread = poolRadius * 1.9
+		local landPos = poolPos + Vector3.new((math.random() - 0.5) * spread, 0, (math.random() - 0.5) * spread)
+		landPos = Vector3.new(landPos.X, poolPos.Y + 0.03 + drop.Size.Y * 0.5, landPos.Z)
+		local t = 0.42 + math.random() * 0.32
+		local vel = (landPos - origin) / t
+		vel = Vector3.new(vel.X, vel.Y + 0.5 * NutGravity * t, vel.Z)
+		drop.Anchored = false
+		drop.AssemblyLinearVelocity = vel
+		table.insert(drops, drop)
+		task.delay(t, function()
+			if drop and drop.Parent then
+				drop.Anchored = true
+				drop.CFrame = CFrame.new(landPos)
 			end
 		end)
+		if #drops > 160 then
+			local old = table.remove(drops, 1)
+			if old and old.Parent then
+				old:Destroy()
+			end
+		end
 	end
 end
 
