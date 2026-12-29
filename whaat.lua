@@ -1,7 +1,7 @@
 local Settings = ...
 	or { Collisions = false, Simulate_Physics_On_LocalPlayer_Only = false, ForceAllRigs = false, Only_Others = false }
 
-warn("[BB] build 2026-12-29-v21 doggy-grounded-pelvis-thrust")
+warn("[BB] build 2026-12-29-v22 motion-jiggle dynamic-body-profile")
 -- ForceAllRigs is basically forcing the changes on all humanoids that it finds
 
 --[[
@@ -81,6 +81,41 @@ local function DressUp(Model, NewModel)
 	end
 end
 
+local function getBodyProfile(Model)
+	local players = game:GetService("Players")
+	local player = players:GetPlayerFromCharacter(Model)
+	local id = player and player.UserId or 0
+	local function hash(n)
+		local x = (id * 1103515245 + n * 12345 + 7919) % 2147483647
+		x = (x * 1103515245 + 12345) % 2147483647
+		x = (x % 100000) / 100000
+		return x
+	end
+	local isFemale = hash(1) > 0.45
+	if isFemale then
+		return { Female = true, Ass = 0.88 + hash(2) * 0.48, Breast = 0.72 + hash(3) * 0.5 }
+	end
+	return { Female = false, Ass = 0.42 + hash(2) * 0.16, Breast = 0.2 + hash(3) * 0.16 }
+end
+
+local function ApplyBodyProfile(NewParts, Profile)
+	local torso = NewParts.Torso
+	if not torso then
+		return
+	end
+	local ass = Profile.Ass or 1
+	local breast = Profile.Breast or 1
+	for _, desc in ipairs(torso:GetDescendants()) do
+		if desc:IsA("BasePart") then
+			if desc.Name == "BRSTVisual" then
+				desc.Size = Vector3.new(desc.Size.X * (0.85 + 0.15 * breast), desc.Size.Y * (0.6 + 0.4 * breast), desc.Size.Z * (0.55 + 0.45 * breast))
+			elseif desc.Name == "LeftCHK" or desc.Name == "RightCHK" then
+				desc.Size = Vector3.new(desc.Size.X * (0.7 + 0.3 * ass), desc.Size.Y * (0.65 + 0.35 * ass), desc.Size.Z * ass)
+			end
+		end
+	end
+end
+
 local function ApplyRig(Model, R6)
 	local Parts = {}
 	if R6 then
@@ -116,6 +151,10 @@ local function ApplyRig(Model, R6)
 		NewParts.LeftLeg = nil
 	end
 	DressUp(Model, NewModel)
+	pcall(function()
+		local profile = getBodyProfile(Model)
+		ApplyBodyProfile(NewParts, profile)
+	end)
 
 	-- added stuff. (Ukiyo)
 	Model.ChildAdded:Connect(function(child)
@@ -1312,6 +1351,10 @@ local function JigglePhysics(NewParts) -- I've no idea what is happening here (D
 				local CURRY = Torso.Position.Y
 				local Calculated = OGY - CURRY
 				OGY = CURRY
+				local extra = NewParts.MotionJiggle or 0
+				if extra > 0 then
+					Calculated = Calculated + extra * math.sin(os.clock() * 26)
+				end
 				BRSTSpring:TimeSkip(deltatime)
 				BRSTSpring:Impulse(Calculated)
 
@@ -1625,6 +1668,12 @@ local function StopMotion()
 		m.LocalHumanoid.WalkSpeed = m.OldWalkSpeed or 16
 		m.LocalHumanoid.JumpPower = m.OldJumpPower or 50
 	end
+	if m.TargetRecord and m.TargetRecord.RigParts then
+		m.TargetRecord.RigParts.MotionJiggle = 0
+	end
+	if m.LocalRecord and m.LocalRecord.RigParts then
+		m.LocalRecord.RigParts.MotionJiggle = 0
+	end
 	if m.Extra then
 		m.Extra.LiftTarget = m.OldLiftTarget or 0
 		for _, arm in ipairs(m.Extra.ArmJoints) do
@@ -1720,6 +1769,8 @@ local function StartMotion(kind, targetModel, targetRecord)
 		TargetParts = targetParts,
 		OriginalTargetCFrame = targetHRP.CFrame,
 		OriginalLocalCFrame = localRoot.CFrame,
+		TargetRecord = targetRecord,
+		LocalRecord = localRecord,
 		StandHeight = localRoot.Position.Y - floorY,
 		LocalAnimator = localAnim and { Anim = localAnim, Parent = localAnim.Parent } or nil,
 		TargetAnimator = targetAnim and { Anim = targetAnim, Parent = targetAnim.Parent } or nil,
@@ -1752,6 +1803,12 @@ local function StartMotion(kind, targetModel, targetRecord)
 		pcall(function()
 			PullCharacterPants(targetModel, targetRecord)
 		end)
+	end
+	if targetRecord and targetRecord.RigParts then
+		targetRecord.RigParts.MotionJiggle = 0.12
+	end
+	if localRecord and localRecord.RigParts then
+		localRecord.RigParts.MotionJiggle = 0.08
 	end
 end
 
