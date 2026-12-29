@@ -1,7 +1,7 @@
 local Settings = ...
 	or { Collisions = false, Simulate_Physics_On_LocalPlayer_Only = false, ForceAllRigs = false, Only_Others = false }
 
-warn("[BB] build 2026-12-29-v22 motion-jiggle dynamic-body-profile")
+warn("[BB] build 2026-12-29-v23 exact-butt-align nut-on-target voice")
 -- ForceAllRigs is basically forcing the changes on all humanoids that it finds
 
 --[[
@@ -95,7 +95,7 @@ local function getBodyProfile(Model)
 	if isFemale then
 		return { Female = true, Ass = 0.88 + hash(2) * 0.48, Breast = 0.72 + hash(3) * 0.5 }
 	end
-	return { Female = false, Ass = 0.42 + hash(2) * 0.16, Breast = 0.2 + hash(3) * 0.16 }
+	return { Female = false, Ass = 0.72 + hash(2) * 0.16, Breast = 0.28 + hash(3) * 0.16 }
 end
 
 local function ApplyBodyProfile(NewParts, Profile)
@@ -154,6 +154,11 @@ local function ApplyRig(Model, R6)
 	pcall(function()
 		local profile = getBodyProfile(Model)
 		ApplyBodyProfile(NewParts, profile)
+	end)
+	pcall(function()
+		NewParts.LeftCHK = NewParts.Torso.Model.LeftCHK
+		NewParts.RightCHK = NewParts.Torso.Model.RightCHK
+		NewParts.BRSTVisual = NewParts.Torso:FindFirstChild("BRSTVisual", true)
 	end)
 
 	-- added stuff. (Ukiyo)
@@ -1747,10 +1752,28 @@ local function StartMotion(kind, targetModel, targetRecord)
 			part.CanCollide = false
 		end
 	end
+	local buttLocal = Vector3.new(0, -0.1, 0.5)
+	local shaftReach = 1.52
+	local shaftDrop = 0.46
+	if targetRecord and targetRecord.RigParts then
+		local rp = targetRecord.RigParts
+		if rp.LeftCHK and rp.RightCHK and rp.LeftCHK.Parent and rp.RightCHK.Parent then
+			local bw = (rp.LeftCHK.Position + rp.RightCHK.Position) * 0.5
+			buttLocal = targetHRP.CFrame:PointToObjectSpace(bw)
+		end
+	end
+	if extra and extra.Pelvis then
+		local pel = extra.Pelvis
+		shaftReach = (pel.Size.Z * 0.5 - 0.06) + 1.05
+		shaftDrop = pel.Size.Y * 0.55
+	end
 	local motion = {
 		Kind = kind,
 		Model = targetModel,
 		TargetHRP = targetHRP,
+		ButtLocal = buttLocal,
+		ShaftReach = shaftReach,
+		ShaftDrop = shaftDrop,
 		LocalRoot = localRoot,
 		LocalHumanoid = localHum,
 		OldWalkSpeed = localHum.WalkSpeed,
@@ -1805,10 +1828,10 @@ local function StartMotion(kind, targetModel, targetRecord)
 		end)
 	end
 	if targetRecord and targetRecord.RigParts then
-		targetRecord.RigParts.MotionJiggle = 0.12
+		targetRecord.RigParts.MotionJiggle = 0.055
 	end
 	if localRecord and localRecord.RigParts then
-		localRecord.RigParts.MotionJiggle = 0.08
+		localRecord.RigParts.MotionJiggle = 0.035
 	end
 end
 
@@ -1838,6 +1861,176 @@ local function ToggleMotion(kind)
 	if bestModel and bestRecord then
 		StartMotion(kind, bestModel, bestRecord)
 	end
+end
+
+local function spawnNutSplat(target, worldPos, record)
+	local best, bestDist = nil, 9
+	for _, d in ipairs(target:GetDescendants()) do
+		if d:IsA("BasePart") and d.Name ~= "HumanoidRootPart" then
+			local dist = (d.Position - worldPos).Magnitude
+			if dist < bestDist then
+				best, bestDist = d, dist
+			end
+		end
+	end
+	if not best then
+		return
+	end
+	local splat = Instance.new("Part")
+	splat.Name = "NutMark"
+	splat.Shape = Enum.PartType.Ball
+	splat.Size = Vector3.new(0.16 + math.random() * 0.18, 0.16 + math.random() * 0.18, 0.06 + math.random() * 0.04)
+	splat.Color = Color3.fromRGB(246, 247, 252)
+	splat.Material = Enum.Material.SmoothPlastic
+	splat.Transparency = 0.03
+	splat.CanCollide = false
+	splat.CanTouch = false
+	splat.CanQuery = false
+	splat.Massless = true
+	splat.Anchored = false
+	splat.Parent = best
+	local dir = worldPos - best.Position
+	if dir.Magnitude < 0.01 then
+		dir = Vector3.new(0, 1, 0)
+	end
+	dir = dir.Unit
+	splat.CFrame = CFrame.lookAt(best.Position + dir * 0.12, best.Position + dir * 2)
+	local weld = Instance.new("WeldConstraint")
+	weld.Part0 = splat
+	weld.Part1 = best
+	weld.Parent = splat
+	if record then
+		record.NutMarks = record.NutMarks or {}
+		table.insert(record.NutMarks, splat)
+		if #record.NutMarks > 60 then
+			local old = table.remove(record.NutMarks, 1)
+			if old then
+				old:Destroy()
+			end
+		end
+	end
+end
+
+local function NutOnTarget(state, motion)
+	local stemB = state and state.StemB
+	if not (stemB and stemB.Parent) then
+		return
+	end
+	local target = motion.Model
+	if not (target and target.Parent) then
+		return
+	end
+	local head = target:FindFirstChild("Head")
+	local body = target:FindFirstChild("UpperTorso") or target:FindFirstChild("LowerTorso") or target:FindFirstChild("Torso")
+	local aimPoint
+	if motion.Kind == "doggy" or motion.Kind == "standing" then
+		aimPoint = motion.TargetHRP.CFrame * ((motion.ButtLocal or Vector3.new(0, -0.1, 0.5)) + Vector3.new(0, 0.12, 0))
+	elseif motion.Kind == "blowjob" or motion.Kind == "riding" then
+		aimPoint = (head or body or target).Position
+	else
+		aimPoint = (body or head or target).Position
+	end
+	if not aimPoint then
+		return
+	end
+	local origin = stemB.CFrame.Position
+	if (aimPoint - origin).Magnitude < 0.05 then
+		return
+	end
+	local dir = (aimPoint - origin).Unit
+	local record = motion.TargetRecord
+	for i = 1, 10 do
+		local streak = Instance.new("Part")
+		streak.Name = "Stream"
+		streak.Shape = Enum.PartType.Ball
+		local thick = 0.045 + math.random() * 0.035
+		streak.Size = Vector3.new(thick, thick, 0.35 + math.random() * 0.45)
+		streak.Color = Color3.fromRGB(246, 247, 252)
+		streak.Material = Enum.Material.SmoothPlastic
+		streak.Transparency = 0.05
+		streak.CanCollide = false
+		streak.CanTouch = false
+		streak.CanQuery = false
+		streak.Massless = true
+		streak.Anchored = true
+		streak.CFrame = ropeCFrame(origin, dir)
+		streak.Parent = workspace
+		local targetPoint = aimPoint + Vector3.new((math.random() - 0.5) * 0.28, (math.random() - 0.5) * 0.22, (math.random() - 0.5) * 0.28)
+		local startPos = origin
+		task.spawn(function()
+			local start = os.clock()
+			while streak.Parent and os.clock() - start < 2 do
+				local alpha = math.clamp((os.clock() - start) / 0.16, 0, 1)
+				local pos = startPos:Lerp(targetPoint, alpha)
+				streak.CFrame = ropeCFrame(pos, targetPoint - startPos)
+				if alpha >= 1 then
+					break
+				end
+				RunService.Heartbeat:Wait()
+			end
+			if streak.Parent then
+				spawnNutSplat(target, targetPoint, record)
+				streak:Destroy()
+			end
+		end)
+	end
+end
+
+local VoiceCache = {}
+local function playVoiceSound()
+	local ids = Settings.VoiceIds
+	if type(ids) == "table" and #ids > 0 then
+		local id = ids[math.random(1, #ids)]
+		local clean = tostring(id):gsub("%D", "")
+		if clean ~= "" then
+			local s = Instance.new("Sound")
+			s.SoundId = "rbxassetid://" .. clean
+			s.Volume = 0.85
+			s.Parent = workspace
+			s:Play()
+			task.delay(8, function()
+				if s then
+					s:Destroy()
+				end
+			end)
+			return true
+		end
+	end
+	local url = Settings.VoiceUrl
+	if type(url) == "string" and url ~= "" and writefile and getcustomasset then
+		local asset = VoiceCache[url]
+		if not asset then
+			local ok, data = pcall(function()
+				return game:HttpGet(url)
+			end)
+			if ok and data then
+				local ext = url:match("%.([%w]+)$") or "mp3"
+				local path = "bb_voice." .. ext
+				local wrote = pcall(writefile, path, data)
+				if wrote then
+					local ok2, res = pcall(getcustomasset, path)
+					if ok2 and res then
+						asset = res
+						VoiceCache[url] = res
+					end
+				end
+			end
+		end
+		if asset then
+			local s = Instance.new("Sound")
+			s.SoundId = asset
+			s.Volume = 0.85
+			s.Parent = workspace
+			s:Play()
+			task.delay(8, function()
+				if s then
+					s:Destroy()
+				end
+			end)
+			return true
+		end
+	end
+	return false
 end
 
 local function findLimb(model, names)
@@ -1873,6 +2066,16 @@ RunService:BindToRenderStep("BBMotion", Enum.RenderPriority.Last.Value, function
 	local side = Vector3.new(-H.Z, 0, H.X)
 	local up = Vector3.new(0, 1, 0)
 
+	if Settings.SexSounds ~= false then
+		if not m.NextVoice then
+			m.NextVoice = os.clock() + 0.5
+		end
+		if os.clock() >= m.NextVoice then
+			playVoiceSound()
+			m.NextVoice = os.clock() + 0.85 + math.random() * 0.6
+		end
+	end
+
 	local armNames = {
 		LeftUpperArm = true,
 		LeftLowerArm = true,
@@ -1901,15 +2104,19 @@ RunService:BindToRenderStep("BBMotion", Enum.RenderPriority.Last.Value, function
 	end
 
 	if m.Kind == "doggy" then
-		local thrust = math.sin(t * 4.8)
+		local thrust = math.sin(t * 5.2)
 		if MotionDrive then
-			MotionDrive.Thrust = thrust * 1.1
+			MotionDrive.Thrust = thrust * 1.15
 		end
-		local targetPos = anchor + H * (1.62 - 0.03 * thrust) + Vector3.new(0, 2.02 + 0.03 * math.abs(thrust), 0)
-		m.TargetHRP.CFrame = CFrame.lookAt(targetPos, targetPos + H) * CFrame.Angles(-0.92 + thrust * 0.03, 0, 0)
 		local standH = m.StandHeight or 3.0
-		local localPos = anchor + H * (-0.04 + 0.12 * thrust) + Vector3.new(0, standH, 0)
+		local localPos = anchor + H * (-0.04 + 0.1 * thrust) + Vector3.new(0, standH, 0)
 		m.LocalRoot.CFrame = CFrame.lookAt(localPos, localPos + H)
+		local rotCF = CFrame.lookAt(Vector3.zero, H) * CFrame.Angles(-0.92 + thrust * 0.03, 0, 0)
+		local baseCF = CFrame.new(anchor + H * 1.7 + Vector3.new(0, 2.1, 0)) * rotCF
+		local desiredButt = Vector3.new(localPos.X, localPos.Y - (m.ShaftDrop or 0.46), localPos.Z)
+			+ H * ((m.ShaftReach or 1.52) - 0.28)
+		local delta = desiredButt - (baseCF * (m.ButtLocal or Vector3.new(0, -0.1, 0.5)))
+		m.TargetHRP.CFrame = CFrame.new(baseCF.Position + delta) * rotCF
 
 		setJoint(m.TargetJoints, "LeftHip", CFrame.Angles(1.0, 0, -0.28))
 		setJoint(m.TargetJoints, "RightHip", CFrame.Angles(1.0, 0, 0.28))
@@ -1928,8 +2135,8 @@ RunService:BindToRenderStep("BBMotion", Enum.RenderPriority.Last.Value, function
 		if m.Extra then
 			m.Extra.ArmPosed = true
 			for _, arm in ipairs(m.Extra.ArmJoints) do
-				local buttCF = m.TargetHRP.CFrame * CFrame.new(arm.Side * 0.46, -0.08, 0.5)
-				solveArmTo(arm, buttCF.Position)
+				local buttPoint = m.TargetHRP.CFrame * ((m.ButtLocal or Vector3.new(0, -0.1, 0.5)) + Vector3.new(arm.Side * 0.32, 0.05, 0.04))
+				solveArmTo(arm, buttPoint)
 			end
 		end
 	elseif m.Kind == "blowjob" then
@@ -1938,9 +2145,9 @@ RunService:BindToRenderStep("BBMotion", Enum.RenderPriority.Last.Value, function
 		if MotionDrive then
 			MotionDrive.Thrust = bob * 0.35
 		end
-		local push = 0.32 * suck
-		local targetPos = anchor + H * (2.16 - push) + Vector3.new(0, 0.93, 0)
-		m.TargetHRP.CFrame = CFrame.lookAt(targetPos, targetPos - H) * CFrame.Angles(-0.3 - bob * 0.06, 0, 0)
+		local push = 0.4 * suck
+		local targetPos = anchor + H * (3.03 - push) + Vector3.new(0, 1.58, 0)
+		m.TargetHRP.CFrame = CFrame.lookAt(targetPos, targetPos - H) * CFrame.Angles(-0.85 - bob * 0.06, 0, 0)
 		local localPos = anchor + H * 0.12 + Vector3.new(0, 3.02 + bob * 0.02, 0)
 		m.LocalRoot.CFrame = CFrame.lookAt(localPos, localPos + H)
 
@@ -2058,15 +2265,19 @@ RunService:BindToRenderStep("BBMotion", Enum.RenderPriority.Last.Value, function
 			end
 		end
 	elseif m.Kind == "standing" then
-		local thrust = math.sin(t * 4.8)
+		local thrust = math.sin(t * 5.2)
 		if MotionDrive then
-			MotionDrive.Thrust = thrust * 1.0
+			MotionDrive.Thrust = thrust * 1.15
 		end
-		local targetPos = anchor + H * (1.2 - 0.03 * thrust) + Vector3.new(0, 2.0, 0)
-		m.TargetHRP.CFrame = CFrame.lookAt(targetPos, targetPos + H) * CFrame.Angles(-1.05 + thrust * 0.03, 0, 0)
-		local standH = (m.StandHeight or 3.0) - 0.04
-		local localPos = anchor + H * (0.06 + 0.08 * thrust) + Vector3.new(0, standH, 0)
-		m.LocalRoot.CFrame = CFrame.lookAt(localPos, localPos + H) * CFrame.Angles(-0.04 + thrust * 0.02, 0, 0)
+		local standH = m.StandHeight or 3.0
+		local localPos = anchor + H * (0.06 + 0.1 * thrust) + Vector3.new(0, standH, 0)
+		m.LocalRoot.CFrame = CFrame.lookAt(localPos, localPos + H)
+		local rotCF = CFrame.lookAt(Vector3.zero, H) * CFrame.Angles(-1.05 + thrust * 0.03, 0, 0)
+		local baseCF = CFrame.new(anchor + H * 1.3 + Vector3.new(0, 2.2, 0)) * rotCF
+		local desiredButt = Vector3.new(localPos.X, localPos.Y - (m.ShaftDrop or 0.46), localPos.Z)
+			+ H * ((m.ShaftReach or 1.52) - 0.24)
+		local delta = desiredButt - (baseCF * (m.ButtLocal or Vector3.new(0, -0.1, 0.5)))
+		m.TargetHRP.CFrame = CFrame.new(baseCF.Position + delta) * rotCF
 
 		setJoint(m.TargetJoints, "LeftHip", CFrame.Angles(1.05, 0, -0.22))
 		setJoint(m.TargetJoints, "RightHip", CFrame.Angles(1.05, 0, 0.22))
@@ -2092,8 +2303,8 @@ RunService:BindToRenderStep("BBMotion", Enum.RenderPriority.Last.Value, function
 		if m.Extra then
 			m.Extra.ArmPosed = true
 			for _, arm in ipairs(m.Extra.ArmJoints) do
-				local point = (m.TargetHRP.CFrame * CFrame.new(arm.Side * 0.44, -0.05, 0.42)).Position
-				solveArmTo(arm, point)
+				local buttPoint = m.TargetHRP.CFrame * ((m.ButtLocal or Vector3.new(0, -0.1, 0.5)) + Vector3.new(arm.Side * 0.32, 0.05, 0.04))
+				solveArmTo(arm, buttPoint)
 			end
 		end
 	end
@@ -2120,7 +2331,11 @@ UserInputService.InputBegan:Connect(function(input, processed)
 		local character = LocalPlayer.Character
 		local record = character and CharacterRecords[character]
 		if record and record.Extra then
-			Nut(record.Extra)
+			if ActiveMotion and ActiveMotion.Model and ActiveMotion.Model.Parent then
+				NutOnTarget(record.Extra, ActiveMotion)
+			else
+				Nut(record.Extra)
+			end
 		end
 	elseif input.KeyCode == PullKey then
 		PullNearestPants()
