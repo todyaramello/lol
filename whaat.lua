@@ -274,9 +274,33 @@ local function makePartJoint(name, part0, part1)
 end
 
 local function buildFallingPants(character, pelvis, color)
-	local clone = character:Clone()
-	clone.Name = "FallingPants"
 	local pivot = pelvis.CFrame * CFrame.new(0, -pelvis.Size.Y * 0.5, 0)
+	local changed = {}
+	local function makeArchivable(inst)
+		if inst.Archivable == false then
+			inst.Archivable = true
+			table.insert(changed, inst)
+		end
+	end
+	makeArchivable(character)
+	for _, d in ipairs(character:GetDescendants()) do
+		makeArchivable(d)
+	end
+	local ok, clone = pcall(function()
+		return character:Clone()
+	end)
+	if not ok then
+		clone = nil
+	end
+	for _, inst in ipairs(changed) do
+		if inst then
+			inst.Archivable = false
+		end
+	end
+	if not clone then
+		return {}, pivot, nil
+	end
+	clone.Name = "FallingPants"
 	local parts = {}
 	local keepParts = {
 		Torso = true,
