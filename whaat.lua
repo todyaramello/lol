@@ -1,7 +1,7 @@
 local Settings = ...
 	or { Collisions = false, Simulate_Physics_On_LocalPlayer_Only = false, ForceAllRigs = false, Only_Others = false }
 
-print("[BB] build 2026-12-29-v7 lines-nut legclone stroke-pull")
+warn("[BB] build 2026-12-29-v8 lines-nut legclone stroke-pull")
 -- ForceAllRigs is basically forcing the changes on all humanoids that it finds
 
 --[[
