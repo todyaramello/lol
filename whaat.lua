@@ -274,27 +274,43 @@ local function makePartJoint(name, part0, part1)
 end
 
 local function buildFallingPants(character, pelvis, color)
-	local clone = Instance.new("Model")
+	local clone = character:Clone()
 	clone.Name = "FallingPants"
 	local pivot = pelvis.CFrame * CFrame.new(0, -pelvis.Size.Y * 0.5, 0)
 	local parts = {}
-	local names = {
-		"Torso",
-		"LowerTorso",
-		"Left Leg",
-		"Right Leg",
-		"LeftUpperLeg",
-		"RightUpperLeg",
-		"LeftLowerLeg",
-		"RightLowerLeg",
-		"LeftFoot",
-		"RightFoot",
+	local keepParts = {
+		Torso = true,
+		UpperTorso = true,
+		LowerTorso = true,
+		HumanoidRootPart = true,
+		["Left Leg"] = true,
+		["Right Leg"] = true,
+		LeftUpperLeg = true,
+		RightUpperLeg = true,
+		LeftLowerLeg = true,
+		RightLowerLeg = true,
+		LeftFoot = true,
+		RightFoot = true,
+		LeftToeBase = true,
+		RightToeBase = true,
 	}
-	for _, name in ipairs(names) do
-		local original = character:FindFirstChild(name)
-		if original and original:IsA("BasePart") then
-			local p = original:Clone()
-			for _, child in ipairs(p:GetChildren()) do
+	for _, child in ipairs(clone:GetChildren()) do
+		local keep = (child:IsA("BasePart") and keepParts[child.Name])
+			or child:IsA("Pants")
+			or child:IsA("Humanoid")
+		if not keep then
+			child:Destroy()
+		end
+	end
+	for _, desc in ipairs(clone:GetDescendants()) do
+		if desc:IsA("Animator") or desc:IsA("Script") or desc:IsA("LocalScript") then
+			desc:Destroy()
+		end
+	end
+	local hasPants = clone:FindFirstChildOfClass("Pants") ~= nil
+	for _, desc in ipairs(clone:GetDescendants()) do
+		if desc:IsA("BasePart") then
+			for _, child in ipairs(desc:GetChildren()) do
 				if
 					child:IsA("JointInstance")
 					or child:IsA("Motor6D")
@@ -306,27 +322,23 @@ local function buildFallingPants(character, pelvis, color)
 					child:Destroy()
 				end
 			end
-			p.Anchored = true
-			p.CanCollide = false
-			p.CanTouch = false
-			p.CanQuery = false
-			p.Massless = true
-			p.Color = color
-			p.Parent = clone
-			table.insert(parts, p)
+			desc.Anchored = true
+			desc.CanCollide = false
+			desc.CanTouch = false
+			desc.CanQuery = false
+			desc.Massless = true
+			if desc.Name == "HumanoidRootPart" then
+				desc.Transparency = 1
+			elseif not hasPants then
+				desc.Color = color
+			end
+			table.insert(parts, desc)
 		end
 	end
 	if #parts == 0 then
 		clone:Destroy()
 		return parts, pivot, nil
 	end
-	local pants = character:FindFirstChildOfClass("Pants")
-	if pants then
-		local pantsClone = pants:Clone()
-		pantsClone.Parent = clone
-	end
-	local humanoid = Instance.new("Humanoid")
-	humanoid.Parent = clone
 	clone.Parent = workspace
 	return parts, pivot, clone
 end
@@ -432,6 +444,17 @@ local function AddExtra(Model)
 			end
 		end
 	end
+
+	local rightArm, leftArm
+	for _, entry in ipairs(armJoints) do
+		if entry.Side == 1 then
+			rightArm = entry
+		else
+			leftArm = entry
+		end
+	end
+	local chosenArm = rightArm or leftArm
+	armJoints = chosenArm and { chosenArm } or {}
 
 	local pods = {}
 	local podDefs = {
@@ -772,6 +795,31 @@ end
 
 local NutGravity = 196.2
 
+local function settleDrop(drop, character)
+	task.spawn(function()
+		local start = os.clock()
+		local params = RaycastParams.new()
+		params.FilterType = Enum.RaycastFilterType.Exclude
+		while drop.Parent and os.clock() - start < 5 do
+			params.FilterDescendantsInstances = { drop, character }
+			local p = drop.Position
+			local hit = workspace:Raycast(p, Vector3.new(0, -40, 0), params)
+			if hit and (p.Y - hit.Position.Y) <= math.max(drop.Size.Y, drop.Size.Z) * 0.4 + 0.3 then
+				local vel = drop.AssemblyLinearVelocity
+				local slide = Vector3.new(vel.X, 0, vel.Z) * 0.07
+				local pos = hit.Position + slide
+				drop.Anchored = true
+				drop.CFrame = CFrame.new(pos.X, hit.Position.Y + math.min(drop.Size.Y, drop.Size.Z) * 0.3, pos.Z) * drop.CFrame.Rotation
+				return
+			end
+			task.wait(0.04)
+		end
+		if drop and drop.Parent then
+			drop:Destroy()
+		end
+	end)
+end
+
 local function Nut(state)
 	if not (state and state.ExtraModel) or state.PantsOn then
 		return
@@ -782,40 +830,46 @@ local function Nut(state)
 	end
 	local width = stemB.Size.X / 0.95
 	local front = stemB.Size.Z / 2
-	local origin = (stemB.CFrame * CFrame.new(0, 0, -(front + width * 1.02))).Position
+	local origin = (stemB.CFrame * CFrame.new(0, 0, -(front + width * 0.9))).Position
 	local dir = ((stemB.CFrame * CFrame.new(0, 0, -1)).Position - stemB.CFrame.Position).Unit
+	local horiz = Vector3.new(dir.X, 0, dir.Z)
+	if horiz.Magnitude < 0.2 then
+		local look = state.Pelvis.CFrame.LookVector
+		horiz = Vector3.new(look.X, 0, look.Z)
+	end
+	horiz = horiz.Unit
 
 	local rayParams = RaycastParams.new()
 	rayParams.FilterType = Enum.RaycastFilterType.Exclude
 	rayParams.FilterDescendantsInstances = { state.Model }
-	local probe = Vector3.new(origin.X + dir.X * 1.8, origin.Y + 0.5, origin.Z + dir.Z * 1.8)
+	local probe = Vector3.new(origin.X + horiz.X * 3, origin.Y + 0.5, origin.Z + horiz.Z * 3)
 	local hit = workspace:Raycast(probe, Vector3.new(0, -80, 0), rayParams)
 	local floorPos = hit and hit.Position or Vector3.new(probe.X, origin.Y - 4, probe.Z)
 
 	local poolPart = state.PoolPart
 	local poolRadius
 	if poolPart and poolPart.Parent and state.PoolFloor then
-		poolRadius = math.min((state.PoolRadius or 0.5) + 0.32, 3.4)
+		poolRadius = math.min((state.PoolRadius or 0.5) + 0.34, 3.6)
 		state.PoolRadius = poolRadius
-		local newHeight = 0.06 + poolRadius * 0.022
+		local newHeight = 0.07 + poolRadius * 0.022
 		local newCF = CFrame.new(state.PoolFloor + Vector3.new(0, 0.03 + newHeight * 0.5, 0)) * CFrame.Angles(0, 0, math.rad(90))
 		TweenService:Create(poolPart, TweenInfo.new(0.4, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
 			Size = Vector3.new(newHeight, poolRadius * 2, poolRadius * 2),
 			CFrame = newCF,
 		}):Play()
 	else
-		poolRadius = 0.5
+		poolRadius = 0.55
 		state.PoolRadius = poolRadius
 		state.PoolFloor = floorPos
 		local pool = Instance.new("Part")
 		pool.Name = "Pool"
 		pool.Shape = Enum.PartType.Cylinder
-		local h = 0.06 + poolRadius * 0.022
+		local h = 0.07 + poolRadius * 0.022
 		pool.Size = Vector3.new(h, poolRadius * 2, poolRadius * 2)
 		pool.CFrame = CFrame.new(floorPos + Vector3.new(0, 0.03 + h * 0.5, 0)) * CFrame.Angles(0, 0, math.rad(90))
 		pool.Color = Color3.fromRGB(245, 246, 250)
 		pool.Material = Enum.Material.SmoothPlastic
-		pool.Transparency = 0.06
+		pool.Transparency = 0.05
 		pool.Anchored = true
 		pool.CanCollide = false
 		pool.CanTouch = false
@@ -824,45 +878,61 @@ local function Nut(state)
 		state.PoolPart = pool
 	end
 
-	local poolPos = state.PoolFloor
 	state.Drops = state.Drops or {}
 	local drops = state.Drops
-	for _ = 1, 26 do
-		local drop = Instance.new("Part")
-		drop.Name = "Drop"
-		drop.Shape = Enum.PartType.Ball
-		local s = 0.5 + math.random() * 0.95
-		drop.Size = Vector3.new(0.07 * s, 0.07 * s, 0.07 * s)
-		drop.Color = Color3.fromRGB(245, 246, 250)
-		drop.Material = Enum.Material.SmoothPlastic
-		drop.Transparency = 0.04
-		drop.Anchored = true
-		drop.CanCollide = false
-		drop.CanTouch = false
-		drop.CanQuery = false
-		drop.Position = origin
-		drop.Parent = workspace
-		local spread = poolRadius * 1.9
-		local landPos = poolPos + Vector3.new((math.random() - 0.5) * spread, 0, (math.random() - 0.5) * spread)
-		landPos = Vector3.new(landPos.X, poolPos.Y + 0.03 + drop.Size.Y * 0.5, landPos.Z)
-		local t = 0.42 + math.random() * 0.32
-		local vel = (landPos - origin) / t
-		vel = Vector3.new(vel.X, vel.Y + 0.5 * NutGravity * t, vel.Z)
-		drop.Anchored = false
-		drop.AssemblyLinearVelocity = vel
+	local function register(drop)
 		table.insert(drops, drop)
-		task.delay(t, function()
-			if drop and drop.Parent then
-				drop.Anchored = true
-				drop.CFrame = CFrame.new(landPos)
-			end
-		end)
-		if #drops > 160 then
+		if #drops > 220 then
 			local old = table.remove(drops, 1)
 			if old and old.Parent then
 				old:Destroy()
 			end
 		end
+	end
+
+	local launchRotation = CFrame.lookAt(Vector3.zero, dir)
+	for i = 1, 14 do
+		local streak = Instance.new("Part")
+		streak.Name = "Stream"
+		streak.Shape = Enum.PartType.Ball
+		local thick = 0.15 + math.random() * 0.07
+		local stretch = 0.55 + math.random() * 0.55
+		streak.Size = Vector3.new(thick, thick, stretch)
+		streak.CFrame = CFrame.new(origin) * launchRotation
+		streak.Color = Color3.fromRGB(246, 247, 252)
+		streak.Material = Enum.Material.SmoothPlastic
+		streak.Transparency = 0.02
+		streak.CanCollide = false
+		streak.CanTouch = false
+		streak.CanQuery = false
+		streak.Massless = true
+		streak.Parent = workspace
+		local speed = 7 + i * 0.85 + math.random() * 3
+		streak.AssemblyLinearVelocity = dir * speed
+			+ Vector3.new((math.random() - 0.5) * 1.6, 1 + math.random() * 2.2, (math.random() - 0.5) * 1.6)
+		register(streak)
+		settleDrop(streak, state.Model)
+	end
+	for _ = 1, 16 do
+		local drop = Instance.new("Part")
+		drop.Name = "Drop"
+		drop.Shape = Enum.PartType.Ball
+		local s = 0.6 + math.random() * 1.1
+		drop.Size = Vector3.new(0.13 * s, 0.13 * s, 0.13 * s)
+		drop.CFrame = CFrame.new(origin)
+		drop.Color = Color3.fromRGB(246, 247, 252)
+		drop.Material = Enum.Material.SmoothPlastic
+		drop.Transparency = 0.03
+		drop.CanCollide = false
+		drop.CanTouch = false
+		drop.CanQuery = false
+		drop.Massless = true
+		drop.Parent = workspace
+		local speed = 4 + math.random() * 10
+		drop.AssemblyLinearVelocity = dir * speed
+			+ Vector3.new((math.random() - 0.5) * 5, 1.5 + math.random() * 4, (math.random() - 0.5) * 5)
+		register(drop)
+		settleDrop(drop, state.Model)
 	end
 end
 
@@ -1024,7 +1094,7 @@ local function SetStyle(style)
 		if record.Extra then
 			record.Extra.Lift = lift
 			record.Extra.LiftTarget = liftTarget
-			record.Extra:Update(0)
+			record.Extra.Update(0)
 		end
 	end
 end
@@ -1061,7 +1131,7 @@ local function SetPants(on)
 		if record.Extra then
 			record.Extra.Lift = lift
 			record.Extra.LiftTarget = liftTarget
-			record.Extra:Update(0)
+			record.Extra.Update(0)
 		end
 	else
 		record.Extra:DropPants()
