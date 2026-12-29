@@ -127,6 +127,59 @@ local ExtraList = {}
 local LocalStyle = Settings.Style == "uncut" and "uncut" or "cut"
 local LocalPants = Settings.Pants ~= false
 local TweenService = game:GetService("TweenService")
+local LastPantsTemplate
+local LastPantsTint
+
+local function getPantsInfo(character)
+	local pants = character:FindFirstChildOfClass("Pants")
+	if pants and pants.PantsTemplate and pants.PantsTemplate ~= "" then
+		LastPantsTemplate = pants.PantsTemplate
+		LastPantsTint = pants.Color3
+		return pants.PantsTemplate, pants.Color3, pants
+	end
+	if LastPantsTemplate then
+		return LastPantsTemplate, LastPantsTint, pants
+	end
+	return nil, nil, pants
+end
+
+local function ensurePants(character, template, tint)
+	if not template then
+		return
+	end
+	if not character:FindFirstChildOfClass("Pants") then
+		local pants = Instance.new("Pants")
+		pants.Name = "Pants"
+		pants.PantsTemplate = template
+		if tint then
+			pants.Color3 = tint
+		end
+		pants.Parent = character
+	end
+end
+
+local function addPantsDecals(part, template, tint)
+	if not (template and template ~= "") then
+		return
+	end
+	for _, face in ipairs({ Enum.NormalId.Front, Enum.NormalId.Back, Enum.NormalId.Left, Enum.NormalId.Right, Enum.NormalId.Top, Enum.NormalId.Bottom }) do
+		local decal = Instance.new("Decal")
+		decal.Name = "PantsTexture"
+		decal.Face = face
+		decal.Texture = template
+		if tint then
+			decal.Color3 = tint
+		end
+		decal.Parent = part
+	end
+end
+
+local function pantsColorFor(template)
+	if template then
+		return Color3.new(1, 1, 1)
+	end
+	return Settings.PantsColor or Color3.fromRGB(52, 56, 72)
+end
 
 local function makeExtraPart(name, size, color, parent)
 	local part = Instance.new("Part")
@@ -170,67 +223,72 @@ local function AddExtra(Model)
 
 	local skin = pelvis.Color
 	local pink = Color3.fromRGB(255, 130, 170)
-	local stemColor = skin:Lerp(pink, 0.06)
-	local glansColor = skin:Lerp(pink, 0.45)
-	local ridgeColor = skin:Lerp(Color3.fromRGB(240, 115, 150), 0.55)
-	local hoodColor = skin:Lerp(pink, 0.14)
-	local podColor = skin:Lerp(Color3.fromRGB(135, 80, 65), 0.14)
 	local uncut = LocalStyle == "uncut"
+	local hoodColor = skin:Lerp(pink, 0.15)
+	local stemColor = skin:Lerp(pink, 0.06)
+	local glansColor = uncut and hoodColor or skin:Lerp(pink, 0.45)
+	local ridgeColor = uncut and hoodColor or skin:Lerp(Color3.fromRGB(240, 115, 150), 0.55)
+	local podColor = skin:Lerp(Color3.fromRGB(135, 80, 65), 0.14)
+	local neckColor = uncut and hoodColor or stemColor
 
 	local model = Instance.new("Model")
 	model.Name = "Extra"
 	model.Parent = Model
 
 	local half = pelvis.Size * 0.5
-	local basePoint = Vector3.new(0, -half.Y * 0.45, -half.Z)
+	local basePoint = Vector3.new(0, -half.Y * 0.55, -half.Z + 0.06)
 
 	local stemA = makeExtraPart("StemA", Vector3.new(0.17, 0.17, 0.24), stemColor, model)
 	local stemAJoint = makePartJoint("StemAJoint", pelvis, stemA)
 
+	local stemJoint = makeExtraPart("StemJoint", Vector3.new(0.17, 0.17, 0.17), stemColor, model)
+	local stemJointJoint = makePartJoint("StemJointJ", stemA, stemJoint)
+
 	local stemB = makeExtraPart("StemB", Vector3.new(0.16, 0.16, 0.26), stemColor, model)
 	local stemBJoint = makePartJoint("StemBJoint", stemA, stemB)
 
-	local rootBase = makeExtraPart("RootBase", Vector3.new(0.2, 0.2, 0.2), stemColor, model)
+	local rootBase = makeExtraPart("RootBase", Vector3.new(0.19, 0.19, 0.2), stemColor, model)
 	local rootBaseJoint = makePartJoint("RootBaseJoint", stemA, rootBase)
 
-	local neck = makeExtraPart("Neck", Vector3.new(0.16, 0.16, 0.1), stemColor, model)
+	local neck = makeExtraPart("Neck", Vector3.new(0.15, 0.15, 0.1), neckColor, model)
 	local neckJoint = makePartJoint("NeckJoint", stemB, neck)
 
 	local glans = makeExtraPart("Glans", Vector3.new(0.19, 0.19, 0.16), glansColor, model)
 	local glansJoint = makePartJoint("GlansJoint", stemB, glans)
 
-	local ridge = makeExtraPart("Ridge", Vector3.new(0.2, 0.2, 0.04), ridgeColor, model)
+	local ridge = makeExtraPart("Ridge", Vector3.new(0.21, 0.21, 0.03), ridgeColor, model)
 	local ridgeJoint = makePartJoint("RidgeJoint", stemB, ridge)
 
-	local glansTip = makeExtraPart("GlansTip", Vector3.new(0.14, 0.14, 0.1), glansColor, model)
+	local glansTip = makeExtraPart("GlansTip", Vector3.new(0.13, 0.13, 0.1), glansColor, model)
 	local glansTipJoint = makePartJoint("GlansTipJoint", stemB, glansTip)
 
-	local hoodBack, hoodBackJoint, hoodFront, hoodFrontJoint, hoodSnout, hoodSnoutJoint
+	local hood, hoodJoint, hoodTip, hoodTipJoint, hoodRim, hoodRimJoint
 	if uncut then
-		hoodBack = makeExtraPart("HoodBack", Vector3.new(0.24, 0.24, 0.14), hoodColor, model)
-		hoodBackJoint = makePartJoint("HoodBackJoint", stemB, hoodBack)
-		hoodFront = makeExtraPart("HoodFront", Vector3.new(0.22, 0.22, 0.16), hoodColor, model)
-		hoodFrontJoint = makePartJoint("HoodFrontJoint", stemB, hoodFront)
-		hoodSnout = makeExtraPart("HoodSnout", Vector3.new(0.1, 0.1, 0.1), hoodColor, model)
-		hoodSnoutJoint = makePartJoint("HoodSnoutJoint", stemB, hoodSnout)
+		hood = makeExtraPart("Hood", Vector3.new(0.21, 0.21, 0.2), hoodColor, model)
+		hoodJoint = makePartJoint("HoodJoint", stemB, hood)
+		hoodTip = makeExtraPart("HoodTip", Vector3.new(0.15, 0.15, 0.14), hoodColor, model)
+		hoodTipJoint = makePartJoint("HoodTipJoint", stemB, hoodTip)
+		hoodRim = makeExtraPart("HoodRim", Vector3.new(0.11, 0.11, 0.09), hoodColor, model)
+		hoodRimJoint = makePartJoint("HoodRimJoint", stemB, hoodRim)
 	end
 
 	local pods = {}
 	local podDefs = {
-		{ Name = "LeftPod", Offset = Vector3.new(-0.115, -0.3, -0.2) },
-		{ Name = "RightPod", Offset = Vector3.new(0.115, -0.3, -0.2) },
+		{ Name = "LeftPod", Offset = Vector3.new(-0.145, basePoint.Y - 0.16, -half.Z - 0.01) },
+		{ Name = "RightPod", Offset = Vector3.new(0.145, basePoint.Y - 0.16, -half.Z - 0.01) },
 	}
 	for _, def in ipairs(podDefs) do
-		local pod = makeExtraPart(def.Name, Vector3.new(0.28, 0.3, 0.24), podColor, model)
+		local pod = makeExtraPart(def.Name, Vector3.new(0.28, 0.32, 0.26), podColor, model)
 		local joint = makePartJoint(def.Name .. "Joint", pelvis, pod)
-		table.insert(pods, { Part = pod, Joint = joint, Offset = basePoint + def.Offset })
+		joint.C0 = CFrame.new(def.Offset)
+		table.insert(pods, { Part = pod, Joint = joint, Offset = def.Offset })
 	end
 
-	local hiddenParts = { stemA, stemB, rootBase, neck, glans, ridge, glansTip }
+	local hiddenParts = { stemA, stemJoint, stemB, rootBase, neck, glans, ridge, glansTip }
 	if uncut then
-		table.insert(hiddenParts, hoodBack)
-		table.insert(hiddenParts, hoodFront)
-		table.insert(hiddenParts, hoodSnout)
+		table.insert(hiddenParts, hood)
+		table.insert(hiddenParts, hoodTip)
+		table.insert(hiddenParts, hoodRim)
 	end
 	for _, pod in ipairs(pods) do
 		table.insert(hiddenParts, pod.Part)
@@ -242,6 +300,9 @@ local function AddExtra(Model)
 		Pelvis = pelvis,
 		StemA = stemA,
 		StemAJoint = stemAJoint,
+		StemJoint = stemJoint,
+		StemJointJoint = stemJointJoint,
+		StemB = stemB,
 		StemBJoint = stemBJoint,
 		RootBase = rootBase,
 		RootBaseJoint = rootBaseJoint,
@@ -253,12 +314,12 @@ local function AddExtra(Model)
 		RidgeJoint = ridgeJoint,
 		GlansTip = glansTip,
 		GlansTipJoint = glansTipJoint,
-		HoodBack = hoodBack,
-		HoodBackJoint = hoodBackJoint,
-		HoodFront = hoodFront,
-		HoodFrontJoint = hoodFrontJoint,
-		HoodSnout = hoodSnout,
-		HoodSnoutJoint = hoodSnoutJoint,
+		Hood = hood,
+		HoodJoint = hoodJoint,
+		HoodTip = hoodTip,
+		HoodTipJoint = hoodTipJoint,
+		HoodRim = hoodRim,
+		HoodRimJoint = hoodRimJoint,
 		Uncut = uncut,
 		Pods = pods,
 		Base = basePoint,
@@ -284,14 +345,22 @@ local function AddExtra(Model)
 	state.BounceSpring.Damper = 0.18
 
 	if LocalPants then
-		local pantsPart = makeExtraPart("PantsBulge", Vector3.new(0.32, 0.44, 0.26), Settings.PantsColor or Color3.fromRGB(42, 46, 66), model)
-		local pantsJoint = makePartJoint("PantsJoint", pelvis, pantsPart)
-		pantsJoint.C0 = CFrame.new(basePoint + Vector3.new(0, -0.08, -0.06))
-		state.PantsPart = pantsPart
-		state.PantsJoint = pantsJoint
+		local template, tint = getPantsInfo(Model)
+		ensurePants(Model, template, tint)
+		local bulge = makeExtraPart("PantsBulge", Vector3.new(0.36, 0.46, 0.24), pantsColorFor(template), model)
+		addPantsDecals(bulge, template, tint)
+		local bulgeJoint = makePartJoint("PantsBulgeJoint", pelvis, bulge)
+		bulgeJoint.C0 = CFrame.new(0, -half.Y * 0.45, -half.Z + 0.02)
+		state.PantsPart = bulge
+		state.PantsJoint = bulgeJoint
 		state.PantsOn = true
 		for _, part in ipairs(hiddenParts) do
 			part.Transparency = 1
+		end
+	else
+		local pants = Model:FindFirstChildOfClass("Pants")
+		if pants then
+			pants:Destroy()
 		end
 	end
 
@@ -303,6 +372,35 @@ local function AddExtra(Model)
 		for _, part in ipairs(state.HiddenParts) do
 			part.Transparency = 0
 		end
+		local pelvisPart = state.Pelvis
+		local halfSize = pelvisPart.Size * 0.5
+		local template, tint, pantsInstance = getPantsInfo(state.Model)
+		if pantsInstance and pantsInstance.Parent == state.Model then
+			pantsInstance:Destroy()
+		end
+		local tweenInfo = TweenInfo.new(0.75, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+		local shell = Instance.new("Part")
+		shell.Name = "PantsShell"
+		shell.Size = Vector3.new(pelvisPart.Size.X + 0.16, 1.05, pelvisPart.Size.Z + 0.16)
+		shell.CFrame = pelvisPart.CFrame * CFrame.new(0, -halfSize.Y - 0.22, 0)
+		shell.Anchored = true
+		shell.CanCollide = false
+		shell.CanTouch = false
+		shell.CanQuery = false
+		shell.Massless = true
+		shell.Material = Enum.Material.SmoothPlastic
+		shell.TopSurface = Enum.SurfaceType.Smooth
+		shell.BottomSurface = Enum.SurfaceType.Smooth
+		shell.Color = pantsColorFor(template)
+		addPantsDecals(shell, template, tint)
+		shell.Parent = state.Model
+		local shellTarget = shell.CFrame * CFrame.new(0.1, -3, -0.15) * CFrame.Angles(math.rad(25), 0, math.rad(12))
+		TweenService:Create(shell, tweenInfo, { CFrame = shellTarget, Transparency = 1 }):Play()
+		task.delay(0.85, function()
+			if shell then
+				shell:Destroy()
+			end
+		end)
 		local part = state.PantsPart
 		if part and part.Parent then
 			if state.PantsJoint then
@@ -310,10 +408,9 @@ local function AddExtra(Model)
 				state.PantsJoint = nil
 			end
 			part.Anchored = true
-			local target = part.CFrame * CFrame.new(0.12, -2.8, -0.25) * CFrame.Angles(math.rad(35), 0, math.rad(18))
-			local tween = TweenService:Create(part, TweenInfo.new(0.8, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { CFrame = target, Transparency = 1 })
-			tween:Play()
-			task.delay(0.9, function()
+			local target = part.CFrame * CFrame.new(0.06, -2.6, -0.2) * CFrame.Angles(math.rad(30), 0, math.rad(10))
+			TweenService:Create(part, tweenInfo, { CFrame = target, Transparency = 1 }):Play()
+			task.delay(0.85, function()
 				if part then
 					part:Destroy()
 				end
@@ -365,7 +462,11 @@ local function AddExtra(Model)
 
 		local widthB = width * 0.95
 		local overlap = width * 0.12
-		state.StemBJoint.C0 = CFrame.new(0, 0, -(lenA / 2 - overlap)) * CFrame.Angles(bend, 0, 0) * CFrame.new(0, 0, -lenB / 2)
+		local pivotZ = -(lenA / 2 - overlap)
+		state.StemJoint.Size = Vector3.new(width * 0.97, width * 0.97, width * 0.97)
+		state.StemJointJoint.C0 = CFrame.new(0, 0, pivotZ)
+		state.StemB.Size = Vector3.new(widthB, widthB, lenB)
+		state.StemBJoint.C0 = CFrame.new(0, 0, pivotZ) * CFrame.Angles(bend, 0, 0) * CFrame.new(0, 0, -lenB / 2)
 
 		local rootBaseWidth = width * 1.14
 		local rootBaseLength = width * 1.2
@@ -393,20 +494,20 @@ local function AddExtra(Model)
 		state.GlansTipJoint.C0 = CFrame.new(0, 0, -(front + glansLength * 0.8))
 
 		if state.Uncut then
-			local hoodBackWidth = width * 1.45
-			local hoodBackLength = width * 0.85
-			state.HoodBack.Size = Vector3.new(hoodBackWidth, hoodBackWidth, hoodBackLength)
-			state.HoodBackJoint.C0 = CFrame.new(0, 0, -(front + width * 0.06))
+			local hoodWidth = width * 1.22
+			local hoodLength = width * 1.2
+			state.Hood.Size = Vector3.new(hoodWidth, hoodWidth, hoodLength)
+			state.HoodJoint.C0 = CFrame.new(0, 0, -(front + width * 0.36))
 
-			local hoodFrontWidth = width * 1.3
-			local hoodFrontLength = width * 0.95
-			state.HoodFront.Size = Vector3.new(hoodFrontWidth, hoodFrontWidth, hoodFrontLength)
-			state.HoodFrontJoint.C0 = CFrame.new(0, 0, -(front + width * 0.6))
+			local hoodTipWidth = width * 0.88
+			local hoodTipLength = width * 0.85
+			state.HoodTip.Size = Vector3.new(hoodTipWidth, hoodTipWidth, hoodTipLength)
+			state.HoodTipJoint.C0 = CFrame.new(0, 0, -(front + width * 0.93))
 
-			local snoutWidth = width * 0.66
-			local snoutLength = width * 0.6
-			state.HoodSnout.Size = Vector3.new(snoutWidth, snoutWidth, snoutLength)
-			state.HoodSnoutJoint.C0 = CFrame.new(0, 0, -(front + width * 1.0))
+			local hoodRimWidth = width * 0.62
+			local hoodRimLength = width * 0.5
+			state.HoodRim.Size = Vector3.new(hoodRimWidth, hoodRimWidth, hoodRimLength)
+			state.HoodRimJoint.C0 = CFrame.new(0, 0, -(front + width * 1.18))
 		end
 
 		local swayX = math.clamp(state.SwaySpring.Position, -1.4, 1.4) * 0.3
