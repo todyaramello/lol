@@ -9,7 +9,7 @@ local function trackConn(conn)
 	return conn
 end
 
-warn("[BB] build 2026-12-30-v51 api-unload-ui-ready")
+warn("[BB] build 2026-12-30-v52 perf-cull-gender-cache")
 -- ForceAllRigs is basically forcing the changes on all humanoids that it finds
 
 --[[
@@ -1993,12 +1993,36 @@ BBConnections[#BBConnections + 1] = UserInputService.InputBegan:Connect(function
 end)
 
 BBConnections[#BBConnections + 1] = RunService.Heartbeat:Connect(function(dt)
+	local camera = workspace.CurrentCamera
+	local cameraPos = camera and camera.CFrame.Position
+	local localChar = LocalPlayer.Character
 	for i = #ExtraList, 1, -1 do
 		local state = ExtraList[i]
 		if state.Pelvis.Parent == nil then
 			table.remove(ExtraList, i)
 		else
-			state.Update(dt)
+			local skip = false
+			local acc = (state._dtAcc or 0) + dt
+			if state.Model ~= localChar then
+				if state.PantsOn then
+					skip = true
+					acc = 0
+				elseif cameraPos and (state.Pelvis.Position - cameraPos).Magnitude > 120 then
+					skip = true
+					acc = 0
+				else
+					state._frameParity = not state._frameParity
+					if state._frameParity then
+						skip = true
+					end
+				end
+			end
+			if not skip then
+				state._dtAcc = 0
+				state.Update(acc > 0 and acc or dt)
+			else
+				state._dtAcc = acc
+			end
 		end
 	end
 end)
@@ -3607,6 +3631,9 @@ local function classifyGenderNames(names)
 	return score
 end
 
+local GenderAsyncCache = {}
+local AssetNameCache = {}
+
 local function VerifyRigAndApply(instance, ApplyPhysics)
 	task.spawn(function()
 		if not instance:IsA("Model") then
@@ -3702,6 +3729,14 @@ local function VerifyRigAndApply(instance, ApplyPhysics)
 			local plr = Players:GetPlayerFromCharacter(instance)
 			if plr then
 				task.spawn(function()
+					local cached = GenderAsyncCache[plr.UserId]
+					if cached ~= nil then
+						if cached ~= false and CharacterRecords[instance] == record and instance.Parent and record.Gender ~= cached then
+							record.Gender = cached
+							UpdateCharacter(instance)
+						end
+						return
+					end
 					local names = {}
 					local ok, body = pcall(function()
 						return game:HttpGet("https://avatar.roblox.com/v1/users/" .. tostring(plr.UserId) .. "/avatar", true)
@@ -3735,7 +3770,7 @@ local function VerifyRigAndApply(instance, ApplyPhysics)
 									if okp and val ~= nil then
 										for num in tostring(val):gmatch("%d+") do
 											local n = tonumber(num)
-											if n and n > 0 and not seen[n] and #ids < 16 then
+											if n and n > 0 and not seen[n] and #ids < 8 then
 												seen[n] = true
 												table.insert(ids, n)
 											end
@@ -3746,17 +3781,26 @@ local function VerifyRigAndApply(instance, ApplyPhysics)
 						end
 						local extraNames = {}
 						for _, id in ipairs(ids) do
-							local okd2, details = pcall(function()
-								return game:HttpGet("https://economy.roblox.com/v1/assets/" .. tostring(id) .. "/details", true)
-							end)
-							if okd2 and type(details) == "string" then
-								for nm in details:gmatch('"Name":"([^"]+)"') do
-									table.insert(extraNames, nm)
+							local cachedNames = AssetNameCache[id]
+							if cachedNames == nil then
+								local okd2, details = pcall(function()
+									return game:HttpGet("https://economy.roblox.com/v1/assets/" .. tostring(id) .. "/details", true)
+								end)
+								cachedNames = {}
+								if okd2 and type(details) == "string" then
+									for nm in details:gmatch('"Name":"([^"]+)"') do
+										table.insert(cachedNames, nm)
+									end
 								end
+								AssetNameCache[id] = cachedNames
+							end
+							for _, nm in ipairs(cachedNames) do
+								table.insert(extraNames, nm)
 							end
 						end
 						sc = classifyGenderNames(extraNames)
 					end
+					GenderAsyncCache[plr.UserId] = sc ~= 0 and (sc > 0 and "female" or "male") or false
 					if sc ~= 0 and CharacterRecords[instance] == record and instance.Parent then
 						local ng = sc > 0 and "female" or "male"
 						if record.Gender ~= ng then
