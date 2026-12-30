@@ -1,7 +1,7 @@
 local Settings = ...
 	or { Collisions = false, Simulate_Physics_On_LocalPlayer_Only = false, ForceAllRigs = false, Only_Others = false }
 
-warn("[BB] build 2026-12-30-v45 avatar-gender-detection")
+warn("[BB] build 2026-12-30-v46 gender-scale-safeprops")
 -- ForceAllRigs is basically forcing the changes on all humanoids that it finds
 
 --[[
@@ -2056,24 +2056,37 @@ local function guessGender(model)
 		end
 		local hum = model:FindFirstChildOfClass("Humanoid")
 		if hum then
+			local function safeNum(obj, names)
+				if not obj then
+					return nil
+				end
+				for _, nm in ipairs(names) do
+					local ok, val = pcall(function()
+						return obj[nm]
+					end)
+					if ok and type(val) == "number" then
+						return val
+					end
+				end
+				return nil
+			end
 			local ok, desc = pcall(function()
 				return hum:GetAppliedDescription()
 			end)
-			if ok and desc then
-				local w = desc.BodyWidthScale
-				local depth = desc.BodyDepthScale
-				local bt = desc.BodyTypeScale
-				if type(w) == "number" and type(depth) == "number" then
-					local avg = (w + depth) * 0.5
-					if avg <= 0.92 then
-						score = score + 1
-					elseif avg >= 1.04 then
-						score = score - 1
-					end
-				end
-				if type(bt) == "number" and bt >= 0.45 then
+			local src = (ok and desc) or hum
+			local w = safeNum(src, { "BodyWidthScale", "WidthScale" })
+			local depth = safeNum(src, { "BodyDepthScale", "DepthScale" })
+			local bt = safeNum(src, { "BodyTypeScale" })
+			if w and depth then
+				local avg = (w + depth) * 0.5
+				if avg <= 0.92 then
 					score = score + 1
+				elseif avg >= 1.04 then
+					score = score - 1
 				end
+			end
+			if bt and bt >= 0.45 then
+				score = score + 1
 			end
 		end
 	end
