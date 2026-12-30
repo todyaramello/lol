@@ -1,7 +1,7 @@
 local Settings = ...
 	or { Collisions = false, Simulate_Physics_On_LocalPlayer_Only = false, ForceAllRigs = false, Only_Others = false }
 
-warn("[BB] build 2026-12-30-v30 r6-legs-vertical blowjob-hands arm-rescan")
+warn("[BB] build 2026-12-30-v31 r6-pivot-fix sitting-bj")
 -- ForceAllRigs is basically forcing the changes on all humanoids that it finds
 
 --[[
@@ -2498,7 +2498,7 @@ local function playVoiceSound()
 	return false
 end
 
-local function alignR6Legs(m, pitchAngle)
+local function alignR6Legs(m, pitchAngle, extraAngle)
 	if not m.TargetR6 then
 		return
 	end
@@ -2507,7 +2507,7 @@ local function alignR6Legs(m, pitchAngle)
 		axis = Vector3.xAxis
 	end
 	axis = axis.Unit
-	local rot = CFrame.fromAxisAngle(axis, -pitchAngle)
+	local rot = CFrame.fromAxisAngle(axis, -pitchAngle + (extraAngle or 0))
 	for _, name in ipairs({ "Left Hip", "Right Hip" }) do
 		local entry = m.TargetJoints[name]
 		if entry and entry.Joint and entry.Joint.Parent then
@@ -2515,8 +2515,8 @@ local function alignR6Legs(m, pitchAngle)
 			local p0 = joint.Part0
 			if p0 and p0.Parent then
 				local baseWorld = p0.CFrame * entry.C0 * joint.C1:Inverse()
-				local origin = baseWorld.Position
-				local rotatedWorld = CFrame.new(origin) * rot * CFrame.new(-origin) * baseWorld
+				local pivot = (p0.CFrame * entry.C0).Position
+				local rotatedWorld = CFrame.new(pivot) * rot * CFrame.new(-pivot) * baseWorld
 				joint.C0 = p0.CFrame:Inverse() * rotatedWorld * joint.C1
 			end
 		end
@@ -2652,7 +2652,7 @@ RunService:BindToRenderStep("BBMotion", Enum.RenderPriority.Last.Value, function
 		local baseOffset = pelvisLocal + Vector3.new(0, -pelvisSize.Y * 0.55, -(pelvisSize.Z * 0.5 - 0.06))
 		local baseWorld = localPos + rootCF:VectorToWorldSpace(baseOffset)
 		local tipWorld = baseWorld + H * 1.05
-		local pitchVal = (m.TargetR6 and 1.35 or 0.55) + bob * 0.04
+		local pitchVal = (m.TargetR6 and 0.15 or 0.55) + bob * 0.04
 		local targetRot = CFrame.lookAt(Vector3.zero, -H) * CFrame.Angles(-pitchVal, 0, 0)
 		local headWorldOffset = targetRot:VectorToWorldSpace(m.HeadLocal or Vector3.new(0, 1.5, 0))
 		local headSize = m.HeadSize or Vector3.new(1.4, 1.4, 1.4)
@@ -2661,7 +2661,7 @@ RunService:BindToRenderStep("BBMotion", Enum.RenderPriority.Last.Value, function
 		local desiredMouth = tipWorld + H * (0.12 - 0.38 * suck)
 		local targetPos = desiredMouth - (headWorldOffset + mouthWorldOffset)
 		m.TargetHRP.CFrame = CFrame.new(targetPos) * targetRot
-		alignR6Legs(m, -pitchVal)
+		alignR6Legs(m, -pitchVal, math.pi / 2 - 0.28)
 
 		setJoint(m.TargetJoints, "LeftHip", CFrame.Angles(1.35, 0, -0.15))
 		setJoint(m.TargetJoints, "RightHip", CFrame.Angles(1.35, 0, 0.15))
