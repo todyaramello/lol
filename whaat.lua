@@ -9,7 +9,7 @@ local function trackConn(conn)
 	return conn
 end
 
-warn("[BB] build 2026-12-30-v52 perf-cull-gender-cache")
+warn("[BB] build 2026-12-30-v53 naked-only-mode")
 -- ForceAllRigs is basically forcing the changes on all humanoids that it finds
 
 --[[
@@ -1983,6 +1983,9 @@ BBConnections[#BBConnections + 1] = UserInputService.InputBegan:Connect(function
 	if processed then
 		return
 	end
+	if Settings and Settings.NakedOnly then
+		return
+	end
 	if input.UserInputType == Enum.UserInputType.Keyboard and input.KeyCode == RaiseKey then
 		for _, state in ipairs(ExtraList) do
 			if state.Model == LocalPlayer.Character then
@@ -3348,6 +3351,9 @@ end)
 
 BBConnections[#BBConnections + 1] = UserInputService.InputBegan:Connect(function(input, processed)
 	if processed then
+		return
+	end
+	if Settings and Settings.NakedOnly then
 		return
 	end
 	if input.UserInputType ~= Enum.UserInputType.Keyboard then
