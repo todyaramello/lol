@@ -1,7 +1,7 @@
 local Settings = ...
 	or { Collisions = false, Simulate_Physics_On_LocalPlayer_Only = false, ForceAllRigs = false, Only_Others = false }
 
-warn("[BB] build 2026-12-29-v28 shirt-pull covered-tits r6-legs bj-mouth cam-fp")
+warn("[BB] build 2026-12-29-v29 shirt-fall undress-both balls-jiggle no-cam-code")
 -- ForceAllRigs is basically forcing the changes on all humanoids that it finds
 
 --[[
@@ -498,6 +498,94 @@ local function buildFallingPants(character, pelvis, color)
 	return parts, pivot, clone
 end
 
+local function buildFallingShirt(character, color)
+	local changed = {}
+	local function makeArch(inst)
+		if inst.Archivable == false then
+			inst.Archivable = true
+			table.insert(changed, inst)
+		end
+	end
+	makeArch(character)
+	for _, d in ipairs(character:GetDescendants()) do
+		makeArch(d)
+	end
+	local ok, clone = pcall(function()
+		return character:Clone()
+	end)
+	if not ok then
+		clone = nil
+	end
+	for _, inst in ipairs(changed) do
+		if inst then
+			inst.Archivable = false
+		end
+	end
+	if not clone then
+		return {}, nil
+	end
+	clone.Name = "FallingShirt"
+	local keepParts = {
+		Torso = true,
+		["Left Arm"] = true,
+		["Right Arm"] = true,
+		UpperTorso = true,
+		LowerTorso = true,
+		LeftUpperArm = true,
+		LeftLowerArm = true,
+		LeftHand = true,
+		RightUpperArm = true,
+		RightLowerArm = true,
+		RightHand = true,
+	}
+	for _, child in ipairs(clone:GetChildren()) do
+		local keep = (child:IsA("BasePart") and keepParts[child.Name])
+			or child:IsA("Shirt")
+			or child:IsA("Humanoid")
+		if not keep then
+			child:Destroy()
+		end
+	end
+	for _, desc in ipairs(clone:GetDescendants()) do
+		if desc:IsA("Animator") or desc:IsA("Script") or desc:IsA("LocalScript") then
+			desc:Destroy()
+		end
+	end
+	local hasShirt = clone:FindFirstChildOfClass("Shirt") ~= nil
+	local parts = {}
+	for _, desc in ipairs(clone:GetDescendants()) do
+		if desc:IsA("BasePart") then
+			for _, child in ipairs(desc:GetChildren()) do
+				if
+					child:IsA("JointInstance")
+					or child:IsA("Motor6D")
+					or child:IsA("Weld")
+					or child:IsA("WeldConstraint")
+					or child:IsA("Attachment")
+					or child:IsA("Constraint")
+				then
+					child:Destroy()
+				end
+			end
+			desc.Anchored = true
+			desc.CanCollide = false
+			desc.CanTouch = false
+			desc.CanQuery = false
+			desc.Massless = true
+			if not hasShirt then
+				desc.Color = color
+			end
+			table.insert(parts, desc)
+		end
+	end
+	if #parts == 0 then
+		clone:Destroy()
+		return {}, nil
+	end
+	clone.Parent = workspace
+	return parts, clone
+end
+
 local function HideRigPants(rig)
 	for _, desc in ipairs(rig:GetDescendants()) do
 		if desc:IsA("Decal") and desc:GetAttribute("BB_Cloth") == "Pants" then
@@ -640,11 +728,52 @@ local function PullCharacterShirt(model, record)
 	end
 	record.ShirtPulled = true
 	local shirt = model:FindFirstChildOfClass("Shirt")
+	local shirtColor = Color3.fromRGB(70, 90, 140)
+	if shirt then
+		local sampled = samplePantsColor(shirt.ShirtTemplate)
+		if sampled and math.max(sampled.R, sampled.G, sampled.B) > 0.12 then
+			shirtColor = sampled
+		elseif shirt.Color3 and math.max(shirt.Color3.R, shirt.Color3.G, shirt.Color3.B) < 0.97 then
+			shirtColor = shirt.Color3
+		end
+	end
+	local torso = model:FindFirstChild("UpperTorso") or model:FindFirstChild("Torso")
+	local pivot = torso and torso.CFrame or CFrame.new(model:GetPivot().Position)
+	local parts, clone = buildFallingShirt(model, shirtColor)
 	if shirt then
 		shirt:Destroy()
 	end
 	if record.RigParts then
 		setRigShirtState(record.RigParts, false)
+	end
+	if record.Rig then
+		for _, desc in ipairs(record.Rig:GetDescendants()) do
+			if desc:IsA("Decal") and desc:GetAttribute("BB_Cloth") == "Shirt" then
+				desc.Texture = ""
+			end
+		end
+	end
+	if #parts > 0 and clone then
+		local slidePivot = pivot * CFrame.new(0, -1.3, 0.05) * CFrame.Angles(math.rad(8), 0, math.rad(3))
+		local dropPivot = pivot * CFrame.new(0.12, -4.2, -0.22) * CFrame.Angles(math.rad(35), 0, math.rad(12))
+		local tSlide = TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+		local tDrop = TweenInfo.new(0.55, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+		for _, part in ipairs(parts) do
+			local relative = pivot:ToObjectSpace(part.CFrame)
+			local slideTween = TweenService:Create(part, tSlide, { CFrame = slidePivot * relative })
+			slideTween:Play()
+			slideTween.Completed:Connect(function()
+				if not part.Parent then
+					return
+				end
+				TweenService:Create(part, tDrop, { CFrame = dropPivot * relative }):Play()
+			end)
+		end
+		task.delay(1.3, function()
+			if clone then
+				clone:Destroy()
+			end
+		end)
 	end
 end
 
@@ -669,6 +798,35 @@ local function PullNearestShirt()
 	end
 	if bestModel and bestRecord then
 		PullCharacterShirt(bestModel, bestRecord)
+	end
+end
+
+local function PullNearestUndress()
+	local character = LocalPlayer.Character
+	local root = character and (character:FindFirstChild("HumanoidRootPart") or character:FindFirstChild("UpperTorso") or character:FindFirstChild("Torso"))
+	if not root then
+		return
+	end
+	local bestModel, bestRecord, bestDist = nil, nil, 14
+	for model, record in pairs(CharacterRecords) do
+		if not record.IsLocal and not (record.PantsPulled and record.ShirtPulled) and model.Parent then
+			local part = model:FindFirstChild("HumanoidRootPart") or model:FindFirstChild("UpperTorso") or model:FindFirstChild("Torso")
+			local humanoid = model:FindFirstChildOfClass("Humanoid")
+			if part and humanoid and humanoid.Health > 0 then
+				local dist = (part.Position - root.Position).Magnitude
+				if dist < bestDist then
+					bestModel, bestRecord, bestDist = model, record, dist
+				end
+			end
+		end
+	end
+	if bestModel and bestRecord then
+		if not bestRecord.PantsPulled then
+			pcall(PullCharacterPants, bestModel, bestRecord)
+		end
+		if not bestRecord.ShirtPulled then
+			pcall(PullCharacterShirt, bestModel, bestRecord)
+		end
 	end
 end
 
@@ -1191,7 +1349,8 @@ local function AddExtra(Model)
 		local swayAngle = swayX * 1.5
 		for _, pod in ipairs(state.Pods) do
 			if motionActive then
-				pod.Joint.C0 = CFrame.new(pod.Offset)
+				pod.Joint.C0 = CFrame.new(pod.Offset + Vector3.new(driveThrust * 0.05, driveThrust * 0.07, -driveThrust * 0.12))
+					* CFrame.Angles(driveThrust * 0.5, 0, driveThrust * 0.18)
 			else
 				pod.Joint.C0 = CFrame.new(pod.Offset + Vector3.new(swayX, bounceY, 0)) * CFrame.Angles(bounceY * 1.4, 0, swayAngle)
 			end
@@ -1641,13 +1800,6 @@ local StandingKey = parseKey("StandingKey", Enum.KeyCode.X)
 local ShirtKey = parseKey("ShirtKey", Enum.KeyCode.Q)
 
 local ActiveMotion = nil
-local MouseDX, MouseDY = 0, 0
-UserInputService.InputChanged:Connect(function(input)
-	if input.UserInputType == Enum.UserInputType.MouseMovement then
-		MouseDX = MouseDX + input.Delta.X
-		MouseDY = MouseDY + input.Delta.Y
-	end
-end)
 local JointNames = {
 	"LeftHip",
 	"RightHip",
@@ -1806,14 +1958,6 @@ local function StopMotion()
 			end)
 		end
 	end
-	if m.FirstPerson and workspace.CurrentCamera then
-		local cam = workspace.CurrentCamera
-		pcall(function()
-			cam.CameraType = m.OldCameraType or Enum.CameraType.Custom
-			cam.CameraSubject = m.OldCameraSubject or (LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid"))
-			UserInputService.MouseBehavior = m.OldMouseBehavior or Enum.MouseBehavior.Default
-		end)
-	end
 	if m.FX then
 		for _, fx in ipairs(m.FX) do
 			if fx then
@@ -1937,21 +2081,6 @@ local function StartMotion(kind, targetModel, targetRecord)
 		LocalAnimator = localAnim and { Anim = localAnim, Parent = localAnim.Parent } or nil,
 		TargetAnimator = targetAnim and { Anim = targetAnim, Parent = targetAnim.Parent } or nil,
 	}
-	local cam = workspace.CurrentCamera
-	if cam then
-		local eyeRef = localHeadPart or localRoot
-		if (cam.CFrame.Position - eyeRef.Position).Magnitude < 6.0 or LocalPlayer.CameraMode == Enum.CameraMode.LockFirstPerson then
-			motion.FirstPerson = true
-			motion.OldCameraType = cam.CameraType
-			motion.OldCameraSubject = cam.CameraSubject
-			motion.OldMouseBehavior = UserInputService.MouseBehavior
-			motion.CamYaw = 0
-			motion.CamPitch = 0
-			motion.CamYaw0 = math.atan2(-H.X, -H.Z)
-			cam.CameraType = Enum.CameraType.Scriptable
-			UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
-		end
-	end
 	if targetRecord and targetRecord.R6 then
 		for key in pairs(motion.TargetJoints) do
 			if string.find(key, "Hip") or string.find(key, "Knee") then
@@ -2605,29 +2734,6 @@ RunService:BindToRenderStep("BBMotion", Enum.RenderPriority.Last.Value, function
 		end
 	end
 
-	if m.FirstPerson then
-		local cam = workspace.CurrentCamera
-		if cam then
-			local eye = m.LocalRoot.CFrame * ((m.LocalHeadLocal or Vector3.new(0, 1.2, 0)) + Vector3.new(0, 0.05, 0))
-			local delta = UserInputService:GetMouseDelta()
-			if delta.Magnitude < 0.001 then
-				delta = Vector2.new(MouseDX, MouseDY)
-			end
-			MouseDX = 0
-			MouseDY = 0
-			m.CamYaw = (m.CamYaw or 0) - delta.X * 0.006
-			m.CamPitch = math.clamp((m.CamPitch or 0) - delta.Y * 0.006, -1.3, 1.3)
-			local rot = CFrame.fromEulerAnglesYXZ(m.CamPitch, (m.CamYaw0 or 0) + m.CamYaw, 0)
-			cam.CFrame = CFrame.new(eye) * rot
-		end
-		for _, d in ipairs(localChar:GetDescendants()) do
-			if d:IsA("BasePart") and not armNames[d.Name] and not (m.Extra and m.Extra.ExtraModel and d:IsDescendantOf(m.Extra.ExtraModel)) then
-				pcall(function()
-					d.LocalTransparencyModifier = 1
-				end)
-			end
-		end
-	end
 end)
 
 UserInputService.InputBegan:Connect(function(input, processed)
@@ -2679,7 +2785,7 @@ UserInputService.InputBegan:Connect(function(input, processed)
 			end
 		end
 	elseif input.KeyCode == PullKey then
-		PullNearestPants()
+		PullNearestUndress()
 	elseif input.KeyCode == ShirtKey then
 		PullNearestShirt()
 	elseif input.KeyCode == MissionaryKey then
