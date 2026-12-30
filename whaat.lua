@@ -1,7 +1,7 @@
 local Settings = ...
 	or { Collisions = false, Simulate_Physics_On_LocalPlayer_Only = false, ForceAllRigs = false, Only_Others = false }
 
-warn("[BB] build 2026-12-30-v41 anchor-direct-arms no-fling")
+warn("[BB] build 2026-12-30-v42 fake-arm-stroke no-body-edit")
 -- ForceAllRigs is basically forcing the changes on all humanoids that it finds
 
 --[[
@@ -1322,11 +1322,14 @@ local function AddExtra(Model)
 		table.insert(pods, { Part = pod, Joint = joint, Offset = def.Offset })
 	end
 
-	local strokeHand = makeExtraPart("StrokeHand", Vector3.new(0.34, 0.34, 0.95), skin:Lerp(pink, 0.12), model)
+	local strokeHand = makeExtraPart("StrokeHand", Vector3.new(0.3, 0.3, 0.5), skin:Lerp(pink, 0.12), model)
 	local strokeHandJoint = makePartJoint("StrokeHandJoint", stemB, strokeHand)
 	strokeHand.Transparency = 1
+	local strokeArm = makeExtraPart("StrokeArm", Vector3.new(0.4, 0.4, 1.55), skin:Lerp(pink, 0.06), model)
+	local strokeArmJoint = makePartJoint("StrokeArmJoint", stemB, strokeArm)
+	strokeArm.Transparency = 1
 
-	local hiddenParts = { stemA, stemJoint, stemB, rootBase, neck, glans, ridge, glansTip, strokeHand }
+	local hiddenParts = { stemA, stemJoint, stemB, rootBase, neck, glans, ridge, glansTip, strokeHand, strokeArm }
 	if uncut then
 		table.insert(hiddenParts, hood)
 		table.insert(hiddenParts, hoodTip)
@@ -1364,7 +1367,7 @@ local function AddExtra(Model)
 		HoodRimJoint = hoodRimJoint,
 		ArmJoints = armJoints,
 		AllArms = allArms,
-		DirectArms = directArms,
+		DirectArms = {},
 		DirectPosed = false,
 		ArmPosed = false,
 		Uncut = uncut,
@@ -1375,6 +1378,8 @@ local function AddExtra(Model)
 		Pods = pods,
 		StrokeHand = strokeHand,
 		StrokeHandJoint = strokeHandJoint,
+		StrokeArm = strokeArm,
+		StrokeArmJoint = strokeArmJoint,
 		Base = basePoint,
 		HiddenParts = hiddenParts,
 		PantsOn = false,
@@ -1636,6 +1641,7 @@ local function AddExtra(Model)
 		end
 
 		local fakeHand = state.StrokeHand
+		local fakeArm = state.StrokeArm
 		if fakeHand and fakeHand.Parent and state.StrokeHandJoint then
 			if state.Stroking and not state.PantsOn and #state.ArmJoints == 0 and #(state.DirectArms or {}) == 0 then
 				local sZ = -(front - lenB * 0.35)
@@ -1643,8 +1649,16 @@ local function AddExtra(Model)
 				local gZ = sZ + (eZ - sZ) * strokeT
 				state.StrokeHandJoint.C0 = CFrame.new(width * 0.34, -0.02, gZ) * CFrame.Angles(math.rad(8), 0, math.rad(15))
 				fakeHand.Transparency = 0
+				if fakeArm and fakeArm.Parent and state.StrokeArmJoint then
+					state.StrokeArmJoint.C0 = CFrame.new(width * 0.55, -0.55, gZ + 0.95)
+						* CFrame.Angles(math.rad(-35), 0, math.rad(-18))
+					fakeArm.Transparency = 0
+				end
 			else
 				fakeHand.Transparency = 1
+				if fakeArm then
+					fakeArm.Transparency = 1
+				end
 			end
 		end
 
