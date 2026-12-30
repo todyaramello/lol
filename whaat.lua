@@ -1,7 +1,7 @@
 local Settings = ...
 	or { Collisions = false, Simulate_Physics_On_LocalPlayer_Only = false, ForceAllRigs = false, Only_Others = false }
 
-warn("[BB] build 2026-12-30-v31 r6-pivot-fix sitting-bj")
+warn("[BB] build 2026-12-30-v32 naked-everyone arm-ik-c1-fix")
 -- ForceAllRigs is basically forcing the changes on all humanoids that it finds
 
 --[[
@@ -650,41 +650,49 @@ local function PullCharacterPants(model, record)
 	end
 end
 
+local function rotBetween(a, b)
+	if a.Magnitude < 1e-4 or b.Magnitude < 1e-4 then
+		return CFrame.new()
+	end
+	a = a.Unit
+	b = b.Unit
+	local d = math.clamp(a:Dot(b), -1, 1)
+	if d > 0.99995 then
+		return CFrame.new()
+	end
+	if d < -0.99995 then
+		local axis = a:Cross(Vector3.xAxis)
+		if axis.Magnitude < 0.01 then
+			axis = a:Cross(Vector3.yAxis)
+		end
+		return CFrame.fromAxisAngle(axis.Unit, math.pi)
+	end
+	return CFrame.fromAxisAngle(a:Cross(b).Unit, math.acos(d))
+end
+
 local function solveArmTo(arm, target)
 	local joint = arm.Joint
 	local part0 = arm.Part0
 	if not (joint and joint.Parent and part0 and part0.Parent) then
 		return
 	end
-	local origin = (part0.CFrame * arm.BaseC0).Position
-	local toTarget = target - origin
+	local S = (part0.CFrame * arm.BaseC0).Position
+	local toTarget = target - S
 	local elbowJoint = arm.Elbow
 	local hasLower = elbowJoint and elbowJoint.Parent and arm.Lower and arm.Lower.Parent
 	local aLen = arm.UpperLength
 	local bLen = arm.LowerLength
 	local maxReach = (aLen + bLen) * 0.97
 	if toTarget.Magnitude > maxReach and toTarget.Magnitude > 0.01 then
-		target = origin + toTarget.Unit * maxReach
-		toTarget = target - origin
+		target = S + toTarget.Unit * maxReach
+		toTarget = target - S
 	end
 	if toTarget.Magnitude < 0.05 then
 		return
 	end
 	local dir = toTarget.Unit
-	local refRight = part0.CFrame.RightVector
-	local function armCFrame(pos, armDir)
-		local x = refRight - armDir * refRight:Dot(armDir)
-		if x.Magnitude < 0.05 then
-			x = armDir:Cross(Vector3.new(0, 1, 0))
-		end
-		if x.Magnitude < 0.05 then
-			x = Vector3.xAxis
-		end
-		x = x.Unit
-		local y = -armDir
-		return CFrame.fromMatrix(pos, x, y, x:Cross(y))
-	end
-	local upperCF = armCFrame(origin, dir)
+	local upperDir = dir
+	local baseUpperWorld = part0.CFrame * arm.BaseC0 * joint.C1:Inverse()
 	if hasLower and bLen > 0.01 then
 		local dist = math.clamp(toTarget.Magnitude, math.abs(aLen - bLen) + 0.05, aLen + bLen - 0.05)
 		local cosA = math.clamp((aLen * aLen + dist * dist - bLen * bLen) / (2 * aLen * dist), -1, 1)
@@ -696,22 +704,35 @@ local function solveArmTo(arm, target)
 		end
 		pole = pole.Unit
 		local elbowDir = (dir * cosA + pole * sinA).Unit
-		local elbowPos = origin + elbowDir * aLen
-		upperCF = armCFrame(origin, elbowDir)
-		local lowerDir = target - elbowPos
-		if lowerDir.Magnitude > 0.02 then
-			lowerDir = lowerDir.Unit
-		else
-			lowerDir = dir
-		end
-		local lowerCF = armCFrame(elbowPos, lowerDir)
-		elbowJoint.C0 = upperCF:Inverse() * lowerCF
+		upperDir = elbowDir
 	end
-	joint.C0 = part0.CFrame:Inverse() * upperCF
+	local vUpper = baseUpperWorld.Position - S
+	if vUpper.Magnitude < 0.05 then
+		vUpper = upperDir
+	end
+	local Ru = rotBetween(vUpper, upperDir)
+	local newUpperWorld = CFrame.new(S) * Ru * CFrame.new(-S) * baseUpperWorld
+	joint.C0 = part0.CFrame:Inverse() * newUpperWorld * joint.C1
+	if hasLower then
+		local elbowPivot = (newUpperWorld * arm.BaseElbowC0).Position
+		local baseLowerWorld = newUpperWorld * arm.BaseElbowC0 * elbowJoint.C1:Inverse()
+		local vLower = baseLowerWorld.Position - elbowPivot
+		local lowerDir = target - elbowPivot
+		if lowerDir.Magnitude < 0.02 then
+			lowerDir = dir
+		else
+			lowerDir = lowerDir.Unit
+		end
+		if vLower.Magnitude < 0.05 then
+			vLower = lowerDir
+		end
+		local Rl = rotBetween(vLower, lowerDir)
+		local newLowerWorld = CFrame.new(elbowPivot) * Rl * CFrame.new(-elbowPivot) * baseLowerWorld
+		elbowJoint.C0 = newUpperWorld:Inverse() * newLowerWorld * elbowJoint.C1
+	end
 end
-
 local function restoreArms(state)
-	for _, arm in ipairs(state.ArmJoints) do
+	for _, arm in ipairs(state.AllArms or state.ArmJoints) do
 		if arm.Joint then
 			arm.Joint.C0 = arm.BaseC0
 		end
@@ -1296,69 +1317,12 @@ local function AddExtra(Model)
 			local gripZ = startZ + (endZ - startZ) * strokeT
 			local stemBCF = state.StemB.CFrame
 			for _, arm in ipairs(state.ArmJoints) do
-				local joint = arm.Joint
-				local part0 = arm.Part0
-				if joint.Parent and part0 and part0.Parent then
-					local origin = (part0.CFrame * arm.BaseC0).Position
-					local target = (stemBCF * CFrame.new(arm.Side * width * 0.5, 0, gripZ)).Position
-					local toTarget = target - origin
-					local elbowJoint = arm.Elbow
-					local hasLower = elbowJoint and elbowJoint.Parent and arm.Lower and arm.Lower.Parent
-					local aLen = arm.UpperLength
-					local bLen = arm.LowerLength
-					if toTarget.Magnitude > 0.05 then
-						local dir = toTarget.Unit
-						local refRight = part0.CFrame.RightVector
-						local function armCFrame(pos, armDir)
-							local x = refRight - armDir * refRight:Dot(armDir)
-							if x.Magnitude < 0.05 then
-								x = armDir:Cross(Vector3.new(0, 1, 0))
-							end
-							if x.Magnitude < 0.05 then
-								x = Vector3.xAxis
-							end
-							x = x.Unit
-							local y = -armDir
-							return CFrame.fromMatrix(pos, x, y, x:Cross(y))
-						end
-						local upperCF = armCFrame(origin, dir)
-						if hasLower and bLen > 0.01 then
-							local dist = math.clamp(toTarget.Magnitude, math.abs(aLen - bLen) + 0.05, aLen + bLen - 0.05)
-							local cosA = math.clamp((aLen * aLen + dist * dist - bLen * bLen) / (2 * aLen * dist), -1, 1)
-							local sinA = math.sqrt(math.max(1 - cosA * cosA, 0))
-							local pole = part0.CFrame.RightVector * arm.Side - part0.CFrame.UpVector
-							pole = pole - dir * pole:Dot(dir)
-							if pole.Magnitude < 0.05 then
-								pole = Vector3.new(0, -1, 0)
-							end
-							pole = pole.Unit
-							local elbowDir = (dir * cosA + pole * sinA).Unit
-							local elbowPos = origin + elbowDir * aLen
-							upperCF = armCFrame(origin, elbowDir)
-							local lowerDir = target - elbowPos
-							if lowerDir.Magnitude > 0.02 then
-								lowerDir = lowerDir.Unit
-							else
-								lowerDir = dir
-							end
-							local lowerCF = armCFrame(elbowPos, lowerDir)
-							elbowJoint.C0 = upperCF:Inverse() * lowerCF
-						end
-						joint.C0 = part0.CFrame:Inverse() * upperCF
-					end
-				end
+				local target = (stemBCF * CFrame.new(arm.Side * width * 0.5, 0, gripZ)).Position
+				solveArmTo(arm, target)
 			end
 			state.ArmPosed = true
 		elseif state.ArmPosed then
-			for _, arm in ipairs(state.ArmJoints) do
-				if arm.Joint then
-					arm.Joint.C0 = arm.BaseC0
-				end
-				if arm.Elbow and arm.BaseElbowC0 then
-					arm.Elbow.C0 = arm.BaseElbowC0
-				end
-			end
-			state.ArmPosed = false
+			restoreArms(state)
 		end
 
 		if PullAction and PullAction.State == state then
@@ -1381,7 +1345,7 @@ local function AddExtra(Model)
 							u = math.clamp(u, 0, 1)
 							return u * u * (3 - 2 * u)
 						end
-						for _, arm in ipairs(state.ArmJoints) do
+						for _, arm in ipairs(state.AllArms or state.ArmJoints) do
 							local side = arm.Side
 							local legNames = side == 1 and { "RightUpperLeg", "Right Leg" } or { "LeftUpperLeg", "Left Leg" }
 							local legPart = targetModel:FindFirstChild(legNames[1]) or targetModel:FindFirstChild(legNames[2])
@@ -1740,6 +1704,15 @@ local function UpdateCharacter(Model, ApplyPhysics)
 		record.RigParts = nil
 		for _, hidden in ipairs(record.Hidden) do
 			hidden.Part.Transparency = hidden.Transparency
+		end
+	end
+
+	if not record.IsLocal and Settings.NakedEveryone ~= false and record.Rig then
+		if not record.PantsPulled then
+			pcall(PullCharacterPants, Model, record)
+		end
+		if not record.ShirtPulled then
+			pcall(PullCharacterShirt, Model, record)
 		end
 	end
 
