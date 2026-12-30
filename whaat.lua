@@ -1,7 +1,7 @@
 local Settings = ...
 	or { Collisions = false, Simulate_Physics_On_LocalPlayer_Only = false, ForceAllRigs = false, Only_Others = false }
 
-warn("[BB] build 2026-12-30-v49 dynamic-dick-size")
+warn("[BB] build 2026-12-30-v50 respawn-naked local-pants-tag")
 -- ForceAllRigs is basically forcing the changes on all humanoids that it finds
 
 --[[
@@ -267,6 +267,15 @@ while not LocalPlayer do
 	Players.ChildAdded:Wait()
 	LocalPlayer = Players.LocalPlayer
 end
+local function markLocalCharacter(ch)
+	if ch then
+		pcall(function()
+			ch:SetAttribute("BB_LocalChar", true)
+		end)
+	end
+end
+markLocalCharacter(LocalPlayer.Character)
+LocalPlayer.CharacterAdded:Connect(markLocalCharacter)
 local LocalStyle = Settings.Style == "uncut" and "uncut" or "cut"
 local LocalPants = Settings.Pants ~= false
 local TweenService = game:GetService("TweenService")
@@ -1482,7 +1491,7 @@ local function AddExtra(Model)
 	state.BounceSpring.Speed = 8
 	state.BounceSpring.Damper = 0.18
 
-	if LocalPlayer and Model == LocalPlayer.Character then
+	if (Model:GetAttribute("BB_LocalChar") == true) or (LocalPlayer and Model == LocalPlayer.Character) then
 		if LocalPants then
 			local template, tint = getPantsInfo(Model)
 			ensurePants(Model, template, tint)
@@ -3621,7 +3630,9 @@ local function VerifyRigAndApply(instance, ApplyPhysics)
 		if CharacterRecords[instance] then
 			return
 		end
-		local isLocal = Players:GetPlayerFromCharacter(instance) == LocalPlayer
+		local isLocal = instance:GetAttribute("BB_LocalChar") == true
+			or instance == LocalPlayer.Character
+			or Players:GetPlayerFromCharacter(instance) == LocalPlayer
 		local R6 = Humanoid.RigType == Enum.HumanoidRigType.R6
 		local names = R6 and { "Torso", "Right Leg", "Left Leg" } or { "UpperTorso", "RightUpperLeg", "LeftUpperLeg" }
 		local hidden = {}
@@ -3650,6 +3661,33 @@ local function VerifyRigAndApply(instance, ApplyPhysics)
 			end
 		end
 		UpdateCharacter(instance)
+		if not isLocal and Settings.NakedEveryone ~= false then
+			instance.ChildAdded:Connect(function(child)
+				if child:IsA("Shirt") or child:IsA("Pants") then
+					task.defer(function()
+						if child and child.Parent then
+							child:Destroy()
+						end
+						if child and child:IsA("Shirt") and record.Rig then
+							for _, desc in ipairs(record.Rig:GetDescendants()) do
+								if desc:IsA("Decal") and desc:GetAttribute("BB_Cloth") == "Shirt" then
+									desc.Texture = ""
+								end
+							end
+						end
+						if record.RigParts then
+							setRigShirtState(record.RigParts, false)
+						end
+						if record.Extra then
+							record.Extra.PantsOn = false
+							for _, part in ipairs(record.Extra.HiddenParts) do
+								part.Transparency = 0
+							end
+						end
+					end)
+				end
+			end)
+		end
 		if not isLocal then
 			local plr = Players:GetPlayerFromCharacter(instance)
 			if plr then
