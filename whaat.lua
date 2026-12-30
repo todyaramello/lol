@@ -1,7 +1,7 @@
 local Settings = ...
 	or { Collisions = false, Simulate_Physics_On_LocalPlayer_Only = false, ForceAllRigs = false, Only_Others = false }
 
-warn("[BB] build 2026-12-30-v33 nipples-bigger r15-arm-upvector r6-tip-stroke")
+warn("[BB] build 2026-12-30-v34 nipples-calc-rig r15-elbow-vector-ik")
 -- ForceAllRigs is basically forcing the changes on all humanoids that it finds
 
 --[[
@@ -116,6 +116,8 @@ local function ApplyBodyProfile(NewParts, Profile)
 	end
 end
 
+local NippleRigs = {}
+
 local function setRigShirtState(parts, hasShirt)
 	if parts.BRSTVisual then
 		parts.BRSTVisual.Transparency = hasShirt and 1 or 0
@@ -201,26 +203,25 @@ local function ApplyRig(Model, R6)
 			end
 			local sides = { -1, 1 }
 			local nipList = {}
+			local breastScale = profile.Breast or 1
 			for _, side in ipairs(sides) do
 				local nip = Instance.new("Part")
 				nip.Name = side == 1 and "NipR" or "NipL"
 				nip.Shape = Enum.PartType.Ball
-				local s = 0.2 + 0.09 * (profile.Breast or 1)
-				nip.Size = Vector3.new(s, s, s * 0.8)
+				local s = 0.12 + 0.08 * breastScale
+				nip.Size = Vector3.new(s, s, s * 0.75)
 				nip.Color = nipColor
 				nip.Material = Enum.Material.SmoothPlastic
-				nip.Anchored = false
+				nip.Anchored = true
 				nip.CanCollide = false
 				nip.CanTouch = false
 				nip.CanQuery = false
 				nip.Massless = true
+				local off = CFrame.new(side * brst.Size.X * 0.22, brst.Size.Y * 0.02, brst.Size.Z * 0.5 + 0.04 + 0.02 * breastScale)
 				nip.Parent = brst
-				nip.CFrame = brst.CFrame * CFrame.new(side * brst.Size.X * 0.25, brst.Size.Y * 0.02, brst.Size.Z * 0.5 + 0.06)
-				local w = Instance.new("WeldConstraint")
-				w.Part0 = nip
-				w.Part1 = brst
-				w.Parent = nip
+				nip.CFrame = brst.CFrame * off
 				table.insert(nipList, nip)
+				table.insert(NippleRigs, { Breast = brst, Nip = nip, Offset = off })
 			end
 			NewParts.NipParts = nipList
 		end
@@ -676,6 +677,9 @@ local function solveArmTo(arm, target)
 	if not (joint and joint.Parent and part0 and part0.Parent) then
 		return
 	end
+	if arm.BaseC0 == nil then
+		return
+	end
 	local S = (part0.CFrame * arm.BaseC0).Position
 	local toTarget = target - S
 	local elbowJoint = arm.Elbow
@@ -706,7 +710,16 @@ local function solveArmTo(arm, target)
 		local elbowDir = (dir * cosA + pole * sinA).Unit
 		upperDir = elbowDir
 	end
-	local vUpper = -baseUpperWorld.UpVector
+	local vUpper
+	if hasLower then
+		local elbowBaseIdle = (baseUpperWorld * arm.BaseElbowC0).Position
+		vUpper = elbowBaseIdle - S
+	else
+		vUpper = baseUpperWorld.Position - S
+	end
+	if vUpper.Magnitude < 0.05 then
+		vUpper = -baseUpperWorld.UpVector
+	end
 	if vUpper.Magnitude < 0.05 then
 		vUpper = upperDir
 	end
@@ -716,7 +729,10 @@ local function solveArmTo(arm, target)
 	if hasLower then
 		local elbowPivot = (newUpperWorld * arm.BaseElbowC0).Position
 		local baseLowerWorld = newUpperWorld * arm.BaseElbowC0 * elbowJoint.C1:Inverse()
-		local vLower = -baseLowerWorld.UpVector
+		local vLower = baseLowerWorld.Position - elbowPivot
+		if vLower.Magnitude < 0.05 then
+			vLower = -baseLowerWorld.UpVector
+		end
 		local lowerDir = target - elbowPivot
 		if lowerDir.Magnitude < 0.02 then
 			lowerDir = dir
@@ -2887,6 +2903,11 @@ RunService:BindToRenderStep("BBFirstPerson", Enum.RenderPriority.Last.Value, fun
 			if d:IsA("BasePart") then
 				d.LocalTransparencyModifier = 0
 			end
+		end
+	end
+	for _, n in ipairs(NippleRigs) do
+		if n.Breast and n.Breast.Parent and n.Nip and n.Nip.Parent then
+			n.Nip.CFrame = n.Breast.CFrame * n.Offset
 		end
 	end
 end)
