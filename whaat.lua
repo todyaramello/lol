@@ -1,7 +1,7 @@
 local Settings = ...
 	or { Collisions = false, Simulate_Physics_On_LocalPlayer_Only = false, ForceAllRigs = false, Only_Others = false }
 
-warn("[BB] build 2026-12-30-v37 arm-geometry-fallback m6-diag")
+warn("[BB] build 2026-12-30-v38 fake-stroke-hand pose-joint-scan")
 -- ForceAllRigs is basically forcing the changes on all humanoids that it finds
 
 --[[
@@ -48,6 +48,10 @@ local function Protect(instance)
 	if globalcontainer.protgui and not (is_sirhurt_closure or (syn and DrawingImmediate)) then --sirhurt is retarded
 		globalcontainer.protgui(instance)
 	end
+end
+
+local function isPoseJoint(d)
+	return d:IsA("Motor6D") or d:IsA("Motor") or d:IsA("Weld") or d:IsA("Snap") or d:IsA("ManualWeld")
 end
 
 local function Weld(p0, p1)
@@ -481,7 +485,7 @@ local function buildFallingPants(character, pelvis, color)
 			for _, child in ipairs(desc:GetChildren()) do
 				if
 					child:IsA("JointInstance")
-					or child:IsA("Motor6D")
+					or chilisPoseJoint(d)
 					or child:IsA("Weld")
 					or child:IsA("WeldConstraint")
 					or child:IsA("Attachment")
@@ -577,7 +581,7 @@ local function buildFallingShirt(character, color)
 			for _, child in ipairs(desc:GetChildren()) do
 				if
 					child:IsA("JointInstance")
-					or child:IsA("Motor6D")
+					or chilisPoseJoint(d)
 					or child:IsA("Weld")
 					or child:IsA("WeldConstraint")
 					or child:IsA("Attachment")
@@ -925,7 +929,7 @@ end
 local function collectArmJoints(Model)
 	local armJoints = {}
 	for _, desc in ipairs(Model:GetDescendants()) do
-		if desc:IsA("Motor6D") and desc.Part0 and desc.Part1 then
+		if isPoseJoint(desc) and desc.Part0 and desc.Part1 then
 			local side = nil
 			if desc.Name == "Right Shoulder" or desc.Name == "RightShoulder" then
 				side = 1
@@ -955,30 +959,30 @@ local function collectArmJoints(Model)
 				}
 				local elbowName = side == 1 and "RightElbow" or "LeftElbow"
 				local elbow = upper:FindFirstChild(elbowName)
-				if not (elbow and elbow:IsA("Motor6D")) then
+				if not (elbow and isPoseJoint(elbow)) then
 					for _, ch in ipairs(upper:GetChildren()) do
-						if ch:IsA("Motor6D") and ch.Part1 and ch.Part1 ~= upper then
+						if isPoseJoint(ch) and ch.Part1 and ch.Part1 ~= upper then
 							elbow = ch
 							break
 						end
 					end
 				end
-				if not (elbow and elbow:IsA("Motor6D")) then
+				if not (elbow and isPoseJoint(elbow)) then
 					for _, ch in ipairs(Model:GetDescendants()) do
-						if ch:IsA("Motor6D") and ch.Part0 == upper and ch.Part1 and ch ~= desc then
+						if isPoseJoint(ch) and ch.Part0 == upper and ch.Part1 and ch ~= desc then
 							elbow = ch
 							break
 						end
 					end
 				end
-				if elbow and elbow:IsA("Motor6D") and elbow.Part1 then
+				if elbow and isPoseJoint(elbow) and elbow.Part1 then
 					entry.Elbow = elbow
 					entry.BaseElbowC0 = elbow.C0
 					entry.Lower = elbow.Part1
 					entry.LowerLength = entry.Lower.Size.Y
 					local wristName = side == 1 and "RightWrist" or "LeftWrist"
 					local wrist = entry.Lower:FindFirstChild(wristName)
-					if wrist and wrist:IsA("Motor6D") and wrist.Part1 then
+					if wrist and isPoseJoint(wrist) and wrist.Part1 then
 						entry.LowerLength = entry.LowerLength + wrist.Part1.Size.Y * 0.5
 					end
 				end
@@ -993,7 +997,7 @@ local function collectArmJoints(Model)
 			local rightVec = root.CFrame.RightVector
 			local best = {}
 			for _, desc in ipairs(Model:GetDescendants()) do
-				if desc:IsA("Motor6D") and desc.Part0 and desc.Part1 and desc.Part1:IsA("BasePart") then
+				if isPoseJoint(desc) and desc.Part0 and desc.Part1 and desc.Part1:IsA("BasePart") then
 					local p = desc.Part1
 					local rel = p.Position - pelvis.Position
 					local lateral = math.abs(rel:Dot(rightVec))
@@ -1021,14 +1025,14 @@ local function collectArmJoints(Model)
 				}
 				local elbow
 				for _, ch in ipairs(upper:GetChildren()) do
-					if ch:IsA("Motor6D") and ch.Part1 and ch.Part1 ~= upper then
+					if isPoseJoint(ch) and ch.Part1 and ch.Part1 ~= upper then
 						elbow = ch
 						break
 					end
 				end
 				if not elbow then
 					for _, ch in ipairs(Model:GetDescendants()) do
-						if ch:IsA("Motor6D") and ch.Part0 == upper and ch.Part1 and ch ~= desc then
+						if isPoseJoint(ch) and ch.Part0 == upper and ch.Part1 and ch ~= desc then
 							elbow = ch
 							break
 						end
@@ -1131,7 +1135,7 @@ local function AddExtra(Model)
 
 	local armJoints = {}
 	for _, desc in ipairs(Model:GetDescendants()) do
-		if desc:IsA("Motor6D") and desc.Part0 and desc.Part1 then
+		if isPoseJoint(desc) and desc.Part0 and desc.Part1 then
 			local side = nil
 			if desc.Name == "Right Shoulder" or desc.Name == "RightShoulder" then
 				side = 1
@@ -1151,14 +1155,14 @@ local function AddExtra(Model)
 				}
 				local elbowName = side == 1 and "RightElbow" or "LeftElbow"
 				local elbow = upper:FindFirstChild(elbowName)
-				if elbow and elbow:IsA("Motor6D") and elbow.Part1 then
+				if elbow and isPoseJoint(elbow) and elbow.Part1 then
 					entry.Elbow = elbow
 					entry.BaseElbowC0 = elbow.C0
 					entry.Lower = elbow.Part1
 					entry.LowerLength = entry.Lower.Size.Y
 					local wristName = side == 1 and "RightWrist" or "LeftWrist"
 					local wrist = entry.Lower:FindFirstChild(wristName)
-					if wrist and wrist:IsA("Motor6D") and wrist.Part1 then
+					if wrist and isPoseJoint(wrist) and wrist.Part1 then
 						entry.LowerLength = entry.LowerLength + wrist.Part1.Size.Y * 0.5
 					end
 				end
@@ -1191,7 +1195,11 @@ local function AddExtra(Model)
 		table.insert(pods, { Part = pod, Joint = joint, Offset = def.Offset })
 	end
 
-	local hiddenParts = { stemA, stemJoint, stemB, rootBase, neck, glans, ridge, glansTip }
+	local strokeHand = makeExtraPart("StrokeHand", Vector3.new(0.34, 0.34, 0.95), skin:Lerp(pink, 0.12), model)
+	local strokeHandJoint = makePartJoint("StrokeHandJoint", stemB, strokeHand)
+	strokeHand.Transparency = 1
+
+	local hiddenParts = { stemA, stemJoint, stemB, rootBase, neck, glans, ridge, glansTip, strokeHand }
 	if uncut then
 		table.insert(hiddenParts, hood)
 		table.insert(hiddenParts, hoodTip)
@@ -1236,6 +1244,8 @@ local function AddExtra(Model)
 		SmoothBase = select(1, poseParams(LocalPose)),
 		SmoothBend = select(2, poseParams(LocalPose)),
 		Pods = pods,
+		StrokeHand = strokeHand,
+		StrokeHandJoint = strokeHandJoint,
 		Base = basePoint,
 		HiddenParts = hiddenParts,
 		PantsOn = false,
@@ -1493,6 +1503,19 @@ local function AddExtra(Model)
 						state.ArmPosed = true
 					end
 				end
+			end
+		end
+
+		local fakeHand = state.StrokeHand
+		if fakeHand and fakeHand.Parent and state.StrokeHandJoint then
+			if state.Stroking and not state.PantsOn and #state.ArmJoints == 0 then
+				local sZ = -(front - lenB * 0.35)
+				local eZ = -(front + width * 0.9)
+				local gZ = sZ + (eZ - sZ) * strokeT
+				state.StrokeHandJoint.C0 = CFrame.new(width * 0.34, -0.02, gZ) * CFrame.Angles(math.rad(8), 0, math.rad(15))
+				fakeHand.Transparency = 0
+			else
+				fakeHand.Transparency = 1
 			end
 		end
 
@@ -1935,7 +1958,7 @@ local function ToggleStroke()
 		local m6names = {}
 		if #(extra.AllArms or {}) == 0 and extra.Model then
 			for _, d in ipairs(extra.Model:GetDescendants()) do
-				if d:IsA("Motor6D") then
+				if isPoseJoint(d) then
 					totalM6 = totalM6 + 1
 					if #m6names < 10 then
 						table.insert(m6names, tostring(d.Name) .. "->" .. tostring(d.Part0 and d.Part0.Name) .. "/" .. tostring(d.Part1 and d.Part1.Name))
@@ -2015,7 +2038,7 @@ local function captureJoints(model)
 	for _, name in ipairs(JointNames) do
 		if not map[name] then
 			for _, d in ipairs(model:GetDescendants()) do
-				if d:IsA("Motor6D") and d.Name == name then
+				if isPoseJoint(d) and d.Name == name then
 					map[name] = { Joint = d, C0 = d.C0 }
 					break
 				end
@@ -2028,7 +2051,7 @@ end
 local function makeArmEntries(model)
 	local entries = {}
 	for _, desc in ipairs(model:GetDescendants()) do
-		if desc:IsA("Motor6D") and desc.Part0 and desc.Part1 then
+		if isPoseJoint(desc) and desc.Part0 and desc.Part1 then
 			local side = nil
 			if desc.Name == "Right Shoulder" or desc.Name == "RightShoulder" then
 				side = 1
@@ -2048,14 +2071,14 @@ local function makeArmEntries(model)
 				}
 				local elbowName = side == 1 and "RightElbow" or "LeftElbow"
 				local elbow = upper:FindFirstChild(elbowName)
-				if elbow and elbow:IsA("Motor6D") and elbow.Part1 then
+				if elbow and isPoseJoint(elbow) and elbow.Part1 then
 					entry.Elbow = elbow
 					entry.BaseElbowC0 = elbow.C0
 					entry.Lower = elbow.Part1
 					entry.LowerLength = entry.Lower.Size.Y
 					local wristName = side == 1 and "RightWrist" or "LeftWrist"
 					local wrist = entry.Lower:FindFirstChild(wristName)
-					if wrist and wrist:IsA("Motor6D") and wrist.Part1 then
+					if wrist and isPoseJoint(wrist) and wrist.Part1 then
 						entry.LowerLength = entry.LowerLength + wrist.Part1.Size.Y * 0.5
 					end
 				end
