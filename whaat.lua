@@ -1,7 +1,7 @@
 local Settings = ...
 	or { Collisions = false, Simulate_Physics_On_LocalPlayer_Only = false, ForceAllRigs = false, Only_Others = false }
 
-warn("[BB] build 2026-12-30-v40 direct-arm-parts fallback")
+warn("[BB] build 2026-12-30-v41 anchor-direct-arms no-fling")
 -- ForceAllRigs is basically forcing the changes on all humanoids that it finds
 
 --[[
@@ -1295,6 +1295,9 @@ local function AddExtra(Model)
 						ALen = upper.Size.Y,
 						BLen = lower and lower.Size.Y or 0,
 						Full = full or (lower == nil),
+						UpperAnchored = upper.Anchored,
+						LowerAnchored = lower and lower.Anchored or nil,
+						HandAnchored = hand and hand.Anchored or nil,
 					})
 				end
 			end
@@ -3225,6 +3228,15 @@ RunService:BindToRenderStep("BBFirstPerson", Enum.RenderPriority.Last.Value, fun
 			local gripZ = startZ + (endZ - startZ) * strokeT
 			local stemBCF = stemB.CFrame
 			for _, arm in ipairs(extra.DirectArms) do
+				if arm.Upper then
+					arm.Upper.Anchored = true
+				end
+				if arm.Lower then
+					arm.Lower.Anchored = true
+				end
+				if arm.Hand then
+					arm.Hand.Anchored = true
+				end
 				local target = (stemBCF * CFrame.new(arm.Side * width * 0.55, 0, gripZ)).Position
 				poseDirectArm(arm, target)
 			end
@@ -3242,6 +3254,15 @@ RunService:BindToRenderStep("BBFirstPerson", Enum.RenderPriority.Last.Value, fun
 					if arm.Hand and arm.Hand.Parent and arm.HandRel then
 						arm.Hand.CFrame = torsoCF * arm.HandRel
 					end
+				end
+				if arm.Upper and arm.Upper.Parent then
+					arm.Upper.Anchored = arm.UpperAnchored or false
+				end
+				if arm.Lower and arm.Lower.Parent then
+					arm.Lower.Anchored = arm.LowerAnchored or false
+				end
+				if arm.Hand and arm.Hand.Parent then
+					arm.Hand.Anchored = arm.HandAnchored or false
 				end
 			end
 			extra.DirectPosed = false
