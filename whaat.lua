@@ -1,7 +1,7 @@
 local Settings = ...
 	or { Collisions = false, Simulate_Physics_On_LocalPlayer_Only = false, ForceAllRigs = false, Only_Others = false }
 
-warn("[BB] build 2026-12-30-v46 gender-scale-safeprops")
+warn("[BB] build 2026-12-30-v47 avatar-api-gender")
 -- ForceAllRigs is basically forcing the changes on all humanoids that it finds
 
 --[[
@@ -3500,6 +3500,39 @@ RunService:BindToRenderStep("BBFirstPerson", Enum.RenderPriority.Last.Value, fun
 	end
 end)
 
+local function classifyGenderNames(names)
+	local score = 0
+	local femaleWords = {
+		"long hair", "ponytail", "pigtail", "pigtails", "braid", "braids", "bun", "wavy", "bob hair",
+		"dress", "skirt", "bikini", "swimsuit", "leotard", "crop top", "tank top", "tube top", "camisole",
+		"girl", "woman", "female", "lady", "princess", "queen", "bride", "barbie", "bratz", "babe",
+		"bow", "ribbon", "cat ear", "cat ears", "makeup", "lipstick", "eyelash", "lashes", "heels",
+		"curvy", "slim", "waist", "midriff", "ruffle", "frill", "lace", "corset", "stockings", "thigh high",
+	}
+	local maleWords = {
+		"beard", "mustache", "moustache", "goatee", "sideburns", "stubble",
+		"boy", "man", "men", "male", "gentleman", "king", "prince", "groom", "dad", "father",
+		"tuxedo", "suit", "jersey", "muscle", "muscular", "buff", "six pack", "abs", "buzz cut", "fade",
+		"durag", "bandana", "baseball cap", "hoodie", "sweatshirt", "tracksuit", "sneakers", "boots",
+	}
+	for _, nm in ipairs(names) do
+		local s = string.lower(tostring(nm))
+		for _, w in ipairs(femaleWords) do
+			if s:find(w, 1, true) then
+				score = score + 1
+				break
+			end
+		end
+		for _, w in ipairs(maleWords) do
+			if s:find(w, 1, true) then
+				score = score - 1
+				break
+			end
+		end
+	end
+	return score
+end
+
 local function VerifyRigAndApply(instance, ApplyPhysics)
 	task.spawn(function()
 		if not instance:IsA("Model") then
@@ -3562,6 +3595,30 @@ local function VerifyRigAndApply(instance, ApplyPhysics)
 			end
 		end
 		UpdateCharacter(instance)
+		if not isLocal then
+			local plr = Players:GetPlayerFromCharacter(instance)
+			if plr then
+				task.spawn(function()
+					local ok, body = pcall(function()
+						return game:HttpGet("https://avatar.roblox.com/v1/users/" .. tostring(plr.UserId) .. "/avatar", true)
+					end)
+					if ok and type(body) == "string" then
+						local names = {}
+						for nm in body:gmatch('"name":"([^"]+)"') do
+							table.insert(names, nm)
+						end
+						local sc = classifyGenderNames(names)
+						if sc ~= 0 and CharacterRecords[instance] == record and instance.Parent then
+							local ng = sc > 0 and "female" or "male"
+							if record.Gender ~= ng then
+								record.Gender = ng
+								UpdateCharacter(instance)
+							end
+						end
+					end
+				end)
+			end
+		end
 	end)
 end
 
