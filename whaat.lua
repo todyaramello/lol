@@ -1,7 +1,7 @@
 local Settings = ...
 	or { Collisions = false, Simulate_Physics_On_LocalPlayer_Only = false, ForceAllRigs = false, Only_Others = false }
 
-warn("[BB] build 2026-12-29-v27 nipples-skin fan-nut-cam-fix no-male-ass")
+warn("[BB] build 2026-12-29-v28 shirt-pull covered-tits r6-legs bj-mouth cam-fp")
 -- ForceAllRigs is basically forcing the changes on all humanoids that it finds
 
 --[[
@@ -116,6 +116,17 @@ local function ApplyBodyProfile(NewParts, Profile)
 	end
 end
 
+local function setRigShirtState(parts, hasShirt)
+	if parts.BRSTVisual then
+		parts.BRSTVisual.Transparency = hasShirt and 1 or 0
+	end
+	if parts.NipParts then
+		for _, nip in ipairs(parts.NipParts) do
+			nip.Transparency = hasShirt and 1 or 0
+		end
+	end
+end
+
 local function ApplyRig(Model, R6)
 	local Parts = {}
 	if R6 then
@@ -161,6 +172,9 @@ local function ApplyRig(Model, R6)
 		if child:IsA("Clothing") and NewModel.Parent then
 			DressUp(Model, NewModel)
 		end
+		if child:IsA("Shirt") then
+			setRigShirtState(NewParts, true)
+		end
 	end)
 
 	for name, part in next, NewParts do
@@ -185,13 +199,8 @@ local function ApplyRig(Model, R6)
 			else
 				nipColor = base:Lerp(Color3.fromRGB(225, 120, 135), 0.5)
 			end
-			local nipRoll = profile.NipRoll or 0.5
 			local sides = { -1, 1 }
-			if nipRoll < 0.12 then
-				sides = {}
-			elseif nipRoll < 0.25 then
-				sides = { (profile.NipSide or 0.5) > 0.5 and 1 or -1 }
-			end
+			local nipList = {}
 			for _, side in ipairs(sides) do
 				local nip = Instance.new("Part")
 				nip.Name = side == 1 and "NipR" or "NipL"
@@ -211,8 +220,14 @@ local function ApplyRig(Model, R6)
 				w.Part0 = nip
 				w.Part1 = brst
 				w.Parent = nip
+				table.insert(nipList, nip)
 			end
+			NewParts.NipParts = nipList
 		end
+	end)
+	pcall(function()
+		local hasShirt = Model:FindFirstChildOfClass("Shirt") ~= nil
+		setRigShirtState(NewParts, hasShirt)
 	end)
 	Protect(NewModel)
 	NewModel.Parent = Model
@@ -617,6 +632,44 @@ local function restoreArms(state)
 		end
 	end
 	state.ArmPosed = false
+end
+
+local function PullCharacterShirt(model, record)
+	if record.ShirtPulled then
+		return
+	end
+	record.ShirtPulled = true
+	local shirt = model:FindFirstChildOfClass("Shirt")
+	if shirt then
+		shirt:Destroy()
+	end
+	if record.RigParts then
+		setRigShirtState(record.RigParts, false)
+	end
+end
+
+local function PullNearestShirt()
+	local character = LocalPlayer.Character
+	local root = character and (character:FindFirstChild("HumanoidRootPart") or character:FindFirstChild("UpperTorso") or character:FindFirstChild("Torso"))
+	if not root then
+		return
+	end
+	local bestModel, bestRecord, bestDist = nil, nil, 14
+	for model, record in pairs(CharacterRecords) do
+		if not record.IsLocal and not record.ShirtPulled and model.Parent then
+			local part = model:FindFirstChild("HumanoidRootPart") or model:FindFirstChild("UpperTorso") or model:FindFirstChild("Torso")
+			local humanoid = model:FindFirstChildOfClass("Humanoid")
+			if part and humanoid and humanoid.Health > 0 then
+				local dist = (part.Position - root.Position).Magnitude
+				if dist < bestDist then
+					bestModel, bestRecord, bestDist = model, record, dist
+				end
+			end
+		end
+	end
+	if bestModel and bestRecord then
+		PullCharacterShirt(bestModel, bestRecord)
+	end
 end
 
 local function PullNearestPants()
@@ -1585,6 +1638,7 @@ local BlowjobKey = parseKey("BlowjobKey", Enum.KeyCode.T)
 local RideKey = parseKey("RideKey", Enum.KeyCode.R)
 local MissionaryPosKey = parseKey("MissionaryPosKey", Enum.KeyCode.M)
 local StandingKey = parseKey("StandingKey", Enum.KeyCode.X)
+local ShirtKey = parseKey("ShirtKey", Enum.KeyCode.Q)
 
 local ActiveMotion = nil
 local MouseDX, MouseDY = 0, 0
@@ -1878,6 +1932,7 @@ local function StartMotion(kind, targetModel, targetRecord)
 		OriginalLocalCFrame = localRoot.CFrame,
 		TargetRecord = targetRecord,
 		LocalRecord = localRecord,
+		TargetR6 = targetRecord and targetRecord.R6 or false,
 		StandHeight = localRoot.Position.Y - floorY,
 		LocalAnimator = localAnim and { Anim = localAnim, Parent = localAnim.Parent } or nil,
 		TargetAnimator = targetAnim and { Anim = targetAnim, Parent = targetAnim.Parent } or nil,
@@ -1885,7 +1940,7 @@ local function StartMotion(kind, targetModel, targetRecord)
 	local cam = workspace.CurrentCamera
 	if cam then
 		local eyeRef = localHeadPart or localRoot
-		if (cam.CFrame.Position - eyeRef.Position).Magnitude < 3.0 or LocalPlayer.CameraMode == Enum.CameraMode.LockFirstPerson then
+		if (cam.CFrame.Position - eyeRef.Position).Magnitude < 6.0 or LocalPlayer.CameraMode == Enum.CameraMode.LockFirstPerson then
 			motion.FirstPerson = true
 			motion.OldCameraType = cam.CameraType
 			motion.OldCameraSubject = cam.CameraSubject
@@ -1895,6 +1950,13 @@ local function StartMotion(kind, targetModel, targetRecord)
 			motion.CamYaw0 = math.atan2(-H.X, -H.Z)
 			cam.CameraType = Enum.CameraType.Scriptable
 			UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
+		end
+	end
+	if targetRecord and targetRecord.R6 then
+		for key in pairs(motion.TargetJoints) do
+			if string.find(key, "Hip") or string.find(key, "Knee") then
+				motion.TargetJoints[key] = nil
+			end
 		end
 	end
 	ActiveMotion = motion
@@ -1987,6 +2049,7 @@ local function spawnNutSplat(target, worldPos, record, origin, forcedPart)
 				and d.Name ~= "NutMark"
 				and d.Name ~= "Stream"
 				and d.Transparency < 0.95
+				and math.min(d.Size.X, d.Size.Y, d.Size.Z) > 0.08
 			then
 				local dist = (d.Position - worldPos).Magnitude
 				if dist < bestDist then
@@ -2118,6 +2181,7 @@ local function NutOnOther(state, target, record)
 			and d.Name ~= "NutMark"
 			and d.Name ~= "Stream"
 			and d.Transparency < 0.95
+			and math.min(d.Size.X, d.Size.Y, d.Size.Z) > 0.08
 		then
 			local dist = (d.Position - origin).Magnitude - math.max(d.Size.X, d.Size.Y, d.Size.Z) * 0.5
 			if dist < bestDist then
@@ -2322,7 +2386,8 @@ RunService:BindToRenderStep("BBMotion", Enum.RenderPriority.Last.Value, function
 		local tipLocal = pLoc + Vector3.new(0, -pSize.Y * 0.55, -(pSize.Z * 0.5 - 0.06) - 1.05)
 		local tipWorld = localPos + rootCF:VectorToWorldSpace(tipLocal)
 		local desiredButt = tipWorld - H * 0.26
-		local rotCF = CFrame.lookAt(Vector3.zero, H) * CFrame.Angles(-0.92 + thrust * 0.03, 0, 0)
+		local targetPitch = m.TargetR6 and 0 or (-0.92 + thrust * 0.03)
+		local rotCF = CFrame.lookAt(Vector3.zero, H) * CFrame.Angles(targetPitch, 0, 0)
 		local baseCF = CFrame.new(anchor + H * 1.7 + Vector3.new(0, 2.1, 0)) * rotCF
 		local delta = desiredButt - (baseCF * (m.ButtLocal or Vector3.new(0, -0.1, 0.5)))
 		local aligned = CFrame.new(baseCF.Position + delta) * rotCF
@@ -2365,14 +2430,13 @@ RunService:BindToRenderStep("BBMotion", Enum.RenderPriority.Last.Value, function
 		local baseOffset = pelvisLocal + Vector3.new(0, -pelvisSize.Y * 0.55, -(pelvisSize.Z * 0.5 - 0.06))
 		local baseWorld = localPos + rootCF:VectorToWorldSpace(baseOffset)
 		local tipWorld = baseWorld + H * 1.05
-		local push = 0.35 * suck
-		local pitchVal = 0.55 + bob * 0.04
+		local pitchVal = (m.TargetR6 and 0.28 or 0.55) + bob * 0.04
 		local targetRot = CFrame.lookAt(Vector3.zero, -H) * CFrame.Angles(-pitchVal, 0, 0)
 		local headWorldOffset = targetRot:VectorToWorldSpace(m.HeadLocal or Vector3.new(0, 1.5, 0))
 		local headSize = m.HeadSize or Vector3.new(1.4, 1.4, 1.4)
-		local mouthLocal = Vector3.new(0, -headSize.Y * 0.08, -(headSize.Z * 0.5 + 0.04))
+		local mouthLocal = Vector3.new(0, -headSize.Y * 0.16, -(headSize.Z * 0.36 + 0.02))
 		local mouthWorldOffset = targetRot:VectorToWorldSpace(mouthLocal)
-		local desiredMouth = tipWorld + H * (0.02 - push)
+		local desiredMouth = tipWorld + H * (0.12 - 0.38 * suck)
 		local targetPos = desiredMouth - (headWorldOffset + mouthWorldOffset)
 		m.TargetHRP.CFrame = CFrame.new(targetPos) * targetRot
 
@@ -2503,7 +2567,8 @@ RunService:BindToRenderStep("BBMotion", Enum.RenderPriority.Last.Value, function
 		local tipLocal = pLoc + Vector3.new(0, -pSize.Y * 0.55, -(pSize.Z * 0.5 - 0.06) - 1.05)
 		local tipWorld = localPos + rootCF:VectorToWorldSpace(tipLocal)
 		local desiredButt = tipWorld - H * 0.22
-		local rotCF = CFrame.lookAt(Vector3.zero, H) * CFrame.Angles(-1.05 + thrust * 0.03, 0, 0)
+		local targetPitch = m.TargetR6 and -0.35 or (-1.05 + thrust * 0.03)
+		local rotCF = CFrame.lookAt(Vector3.zero, H) * CFrame.Angles(targetPitch, 0, 0)
 		local baseCF = CFrame.new(anchor + H * 1.3 + Vector3.new(0, 2.2, 0)) * rotCF
 		local delta = desiredButt - (baseCF * (m.ButtLocal or Vector3.new(0, -0.1, 0.5)))
 		local aligned = CFrame.new(baseCF.Position + delta) * rotCF
@@ -2615,6 +2680,8 @@ UserInputService.InputBegan:Connect(function(input, processed)
 		end
 	elseif input.KeyCode == PullKey then
 		PullNearestPants()
+	elseif input.KeyCode == ShirtKey then
+		PullNearestShirt()
 	elseif input.KeyCode == MissionaryKey then
 		ToggleMotion("doggy")
 	elseif input.KeyCode == BlowjobKey then
