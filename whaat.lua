@@ -1,7 +1,7 @@
 local Settings = ...
 	or { Collisions = false, Simulate_Physics_On_LocalPlayer_Only = false, ForceAllRigs = false, Only_Others = false }
 
-warn("[BB] build 2026-12-30-v39 fix-clone-joint-call")
+warn("[BB] build 2026-12-30-v40 direct-arm-parts fallback")
 -- ForceAllRigs is basically forcing the changes on all humanoids that it finds
 
 --[[
@@ -926,6 +926,73 @@ local function PullNearestPants()
 	end
 end
 
+local function poseDirectArm(arm, target)
+	local torso = arm.Torso
+	local upper = arm.Upper
+	local lower = arm.Lower
+	local hand = arm.Hand
+	if not (torso and torso.Parent and upper and upper.Parent) then
+		return
+	end
+	local torsoCF = torso.CFrame
+	local S = torsoCF:PointToWorldSpace(arm.ShoulderLocal)
+	local toT = target - S
+	if toT.Magnitude < 0.05 then
+		return
+	end
+	local dir = toT.Unit
+	local right = torsoCF.RightVector * arm.Side
+	local function limbCF(center, armDir)
+		local x = right - armDir * right:Dot(armDir)
+		if x.Magnitude < 0.05 then
+			x = armDir:Cross(Vector3.new(0, 1, 0))
+		end
+		if x.Magnitude < 0.05 then
+			x = Vector3.xAxis
+		end
+		x = x.Unit
+		local y = -armDir
+		return CFrame.fromMatrix(center, x, y, x:Cross(y))
+	end
+	local a = arm.ALen or upper.Size.Y or 1
+	local b = (arm.Lower and arm.BLen) or 0
+	if lower and lower.Parent and b > 0.05 then
+		local maxR = a + b - 0.05
+		if toT.Magnitude > maxR then
+			target = S + dir * maxR
+			toT = target - S
+		end
+		local dist = math.clamp(toT.Magnitude, math.abs(a - b) + 0.05, a + b - 0.05)
+		local cosA = math.clamp((a * a + dist * dist - b * b) / (2 * a * dist), -1, 1)
+		local sinA = math.sqrt(math.max(1 - cosA * cosA, 0))
+		local pole = right - torsoCF.UpVector * 0.7
+		pole = pole - dir * pole:Dot(dir)
+		if pole.Magnitude < 0.05 then
+			pole = Vector3.new(0, -1, 0)
+		end
+		pole = pole.Unit
+		local elbowDir = (dir * cosA + pole * sinA).Unit
+		local elbowPos = S + elbowDir * a
+		upper.CFrame = limbCF(S + elbowDir * (a * 0.5), elbowDir)
+		local lowerDir = target - elbowPos
+		if lowerDir.Magnitude < 0.02 then
+			lowerDir = dir
+		else
+			lowerDir = lowerDir.Unit
+		end
+		lower.CFrame = limbCF(elbowPos + lowerDir * (b * 0.5), lowerDir)
+		if hand and hand.Parent then
+			hand.CFrame = limbCF(target - lowerDir * 0.08, lowerDir)
+		end
+	else
+		local len = a
+		if toT.Magnitude > len * 0.95 then
+			target = S + dir * len * 0.95
+			dir = (target - S).Unit
+		end
+		upper.CFrame = limbCF(S + dir * (len * 0.5), dir)
+	end
+end
 local function collectArmJoints(Model)
 	local armJoints = {}
 	for _, desc in ipairs(Model:GetDescendants()) do
@@ -1183,6 +1250,63 @@ local function AddExtra(Model)
 	local allArms = armJoints
 	armJoints = chosenArm and { chosenArm } or {}
 
+	local directArms = {}
+	do
+		local torso = Model:FindFirstChild("UpperTorso") or Model:FindFirstChild("Torso")
+		if torso and torso:IsA("BasePart") then
+			local function buildDirect(side, namesUpper, namesLower, namesHand, full)
+				local upper = nil
+				for _, nm in ipairs(namesUpper) do
+					local p = Model:FindFirstChild(nm)
+					if p and p:IsA("BasePart") then
+						upper = p
+						break
+					end
+				end
+				if upper then
+					local lower = nil
+					for _, nm in ipairs(namesLower) do
+						local p = Model:FindFirstChild(nm)
+						if p and p:IsA("BasePart") then
+							lower = p
+							break
+						end
+					end
+					local hand = nil
+					for _, nm in ipairs(namesHand) do
+						local p = Model:FindFirstChild(nm)
+						if p and p:IsA("BasePart") then
+							hand = p
+							break
+						end
+					end
+					local baseCF = upper.CFrame
+					local shoulder = (baseCF * CFrame.new(0, upper.Size.Y * 0.5, 0)).Position
+					table.insert(directArms, {
+						Side = side,
+						Torso = torso,
+						Upper = upper,
+						Lower = lower,
+						Hand = hand,
+						ShoulderLocal = torso.CFrame:PointToObjectSpace(shoulder),
+						UpperRel = torso.CFrame:ToObjectSpace(upper.CFrame),
+						LowerRel = lower and torso.CFrame:ToObjectSpace(lower.CFrame) or nil,
+						HandRel = hand and torso.CFrame:ToObjectSpace(hand.CFrame) or nil,
+						ALen = upper.Size.Y,
+						BLen = lower and lower.Size.Y or 0,
+						Full = full or (lower == nil),
+					})
+				end
+			end
+			buildDirect(1, { "RightUpperArm" }, { "RightLowerArm" }, { "RightHand" }, false)
+			buildDirect(-1, { "LeftUpperArm" }, { "LeftLowerArm" }, { "LeftHand" }, false)
+			if #directArms == 0 then
+				buildDirect(1, { "Right Arm" }, {}, {}, true)
+				buildDirect(-1, { "Left Arm" }, {}, {}, true)
+			end
+		end
+	end
+
 	local pods = {}
 	local podDefs = {
 		{ Name = "LeftPod", Offset = Vector3.new(-0.145, basePoint.Y - 0.16, -half.Z - 0.01) },
@@ -1237,6 +1361,8 @@ local function AddExtra(Model)
 		HoodRimJoint = hoodRimJoint,
 		ArmJoints = armJoints,
 		AllArms = allArms,
+		DirectArms = directArms,
+		DirectPosed = false,
 		ArmPosed = false,
 		Uncut = uncut,
 		PoseBase = poseParams(LocalPose),
@@ -1508,7 +1634,7 @@ local function AddExtra(Model)
 
 		local fakeHand = state.StrokeHand
 		if fakeHand and fakeHand.Parent and state.StrokeHandJoint then
-			if state.Stroking and not state.PantsOn and #state.ArmJoints == 0 then
+			if state.Stroking and not state.PantsOn and #state.ArmJoints == 0 and #(state.DirectArms or {}) == 0 then
 				local sZ = -(front - lenB * 0.35)
 				local eZ = -(front + width * 0.9)
 				local gZ = sZ + (eZ - sZ) * strokeT
@@ -3080,6 +3206,45 @@ RunService:BindToRenderStep("BBFirstPerson", Enum.RenderPriority.Last.Value, fun
 					d.LocalTransparencyModifier = 0
 				end
 			end
+		end
+		if
+			extra.Stroking
+			and not extra.PantsOn
+			and extra.StemB
+			and #extra.ArmJoints == 0
+			and extra.DirectArms
+			and #extra.DirectArms > 0
+		then
+			local stemB = extra.StemB
+			local width = stemB.Size.X / 0.95
+			local front = stemB.Size.Z / 2
+			local lenB = stemB.Size.Z
+			local strokeT = 0.5 - 0.5 * math.cos(extra.StrokePhase)
+			local startZ = -(front - lenB * 0.35)
+			local endZ = -(front + width * 0.9)
+			local gripZ = startZ + (endZ - startZ) * strokeT
+			local stemBCF = stemB.CFrame
+			for _, arm in ipairs(extra.DirectArms) do
+				local target = (stemBCF * CFrame.new(arm.Side * width * 0.55, 0, gripZ)).Position
+				poseDirectArm(arm, target)
+			end
+			extra.DirectPosed = true
+		elseif extra.DirectPosed and extra.DirectArms then
+			for _, arm in ipairs(extra.DirectArms) do
+				if arm.Torso and arm.Torso.Parent then
+					local torsoCF = arm.Torso.CFrame
+					if arm.Upper and arm.Upper.Parent then
+						arm.Upper.CFrame = torsoCF * arm.UpperRel
+					end
+					if arm.Lower and arm.Lower.Parent and arm.LowerRel then
+						arm.Lower.CFrame = torsoCF * arm.LowerRel
+					end
+					if arm.Hand and arm.Hand.Parent and arm.HandRel then
+						arm.Hand.CFrame = torsoCF * arm.HandRel
+					end
+				end
+			end
+			extra.DirectPosed = false
 		end
 		if extra.Stroking and not extra.PantsOn and extra.StemB and #extra.ArmJoints > 0 then
 			local stemB = extra.StemB
