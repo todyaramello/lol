@@ -1,7 +1,7 @@
 local Settings = ...
 	or { Collisions = false, Simulate_Physics_On_LocalPlayer_Only = false, ForceAllRigs = false, Only_Others = false }
 
-warn("[BB] build 2026-12-30-v48 gender-word-fix catalog-names")
+warn("[BB] build 2026-12-30-v49 dynamic-dick-size")
 -- ForceAllRigs is basically forcing the changes on all humanoids that it finds
 
 --[[
@@ -1142,6 +1142,23 @@ local function refreshStrokeArms(state)
 	state.ArmJoints = chosen and { chosen } or {}
 end
 
+local function getExtraSizeProfile(model)
+	local players = game:GetService("Players")
+	local player = players:GetPlayerFromCharacter(model)
+	if not player or (LocalPlayer and model == LocalPlayer.Character) then
+		return 1, 1
+	end
+	local id = player.UserId
+	local function hash(n)
+		local x = (id * 1103515245 + n * 12345 + 7919) % 2147483647
+		x = (x * 1103515245 + 12345) % 2147483647
+		return (x % 10000) / 10000
+	end
+	local lenScale = 0.78 + hash(11) * 0.62
+	local girthScale = 0.82 + hash(12) * 0.42
+	return lenScale, girthScale
+end
+
 local function AddExtra(Model)
 	if Settings.ShowExtra == false then
 		return
@@ -1397,9 +1414,12 @@ local function AddExtra(Model)
 		table.insert(hiddenParts, pod.Part)
 	end
 
+	local sizeLen, sizeGirth = getExtraSizeProfile(Model)
 	local state = {
 		Model = Model,
 		ExtraModel = model,
+		LenScale = sizeLen,
+		GirthScale = sizeGirth,
 		Pelvis = pelvis,
 		StemA = stemA,
 		StemAJoint = stemAJoint,
@@ -1561,8 +1581,8 @@ local function AddExtra(Model)
 		local motionActive = (MotionDrive and MotionDrive.State == state) and true or false
 		local baseAngle = math.rad(-5 + (state.SmoothBase + 5) * s)
 		local bend = motionActive and 0 or math.rad(-50 + (state.SmoothBend + 50) * s)
-		local baseLen = 0.42 + 0.63 * s
-		local width = (0.17 + 0.12 * s) * (1 - 0.07 * strokePull)
+		local baseLen = (0.42 + 0.63 * s) * (state.LenScale or 1)
+		local width = (0.17 + 0.12 * s) * (state.GirthScale or 1) * (1 - 0.07 * strokePull)
 		local pitch
 		local roll
 		if motionActive then
