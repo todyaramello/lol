@@ -1,7 +1,7 @@
 local Settings = ...
 	or { Collisions = false, Simulate_Physics_On_LocalPlayer_Only = false, ForceAllRigs = false, Only_Others = false }
 
-warn("[BB] build 2026-12-29-v29 shirt-fall undress-both balls-jiggle no-cam-code")
+warn("[BB] build 2026-12-30-v30 r6-legs-vertical blowjob-hands arm-rescan")
 -- ForceAllRigs is basically forcing the changes on all humanoids that it finds
 
 --[[
@@ -867,6 +867,65 @@ local function PullNearestPants()
 	end
 end
 
+local function collectArmJoints(Model)
+	local armJoints = {}
+	for _, desc in ipairs(Model:GetDescendants()) do
+		if desc:IsA("Motor6D") and desc.Part0 and desc.Part1 then
+			local side = nil
+			if desc.Name == "Right Shoulder" or desc.Name == "RightShoulder" then
+				side = 1
+			elseif desc.Name == "Left Shoulder" or desc.Name == "LeftShoulder" then
+				side = -1
+			end
+			if side then
+				local upper = desc.Part1
+				local entry = {
+					Joint = desc,
+					BaseC0 = desc.C0,
+					Part0 = desc.Part0,
+					Side = side,
+					Upper = upper,
+					UpperLength = upper.Size.Y,
+					LowerLength = 0,
+				}
+				local elbowName = side == 1 and "RightElbow" or "LeftElbow"
+				local elbow = upper:FindFirstChild(elbowName)
+				if elbow and elbow:IsA("Motor6D") and elbow.Part1 then
+					entry.Elbow = elbow
+					entry.BaseElbowC0 = elbow.C0
+					entry.Lower = elbow.Part1
+					entry.LowerLength = entry.Lower.Size.Y
+					local wristName = side == 1 and "RightWrist" or "LeftWrist"
+					local wrist = entry.Lower:FindFirstChild(wristName)
+					if wrist and wrist:IsA("Motor6D") and wrist.Part1 then
+						entry.LowerLength = entry.LowerLength + wrist.Part1.Size.Y * 0.5
+					end
+				end
+				table.insert(armJoints, entry)
+			end
+		end
+	end
+	return armJoints
+end
+
+local function refreshStrokeArms(state)
+	local arms = collectArmJoints(state.Model)
+	if #arms == 0 then
+		return
+	end
+	local rightArm, leftArm
+	for _, entry in ipairs(arms) do
+		if entry.Side == 1 then
+			rightArm = entry
+		else
+			leftArm = entry
+		end
+	end
+	local chosen = rightArm or leftArm
+	state.AllArms = arms
+	state.ArmJoints = chosen and { chosen } or {}
+end
+
 local function AddExtra(Model)
 	if Settings.ShowExtra == false then
 		return
@@ -978,6 +1037,7 @@ local function AddExtra(Model)
 		end
 	end
 	local chosenArm = rightArm or leftArm
+	local allArms = armJoints
 	armJoints = chosenArm and { chosenArm } or {}
 
 	local pods = {}
@@ -1029,6 +1089,7 @@ local function AddExtra(Model)
 		HoodRim = hoodRim,
 		HoodRimJoint = hoodRimJoint,
 		ArmJoints = armJoints,
+		AllArms = allArms,
 		ArmPosed = false,
 		Uncut = uncut,
 		PoseBase = poseParams(LocalPose),
@@ -1221,6 +1282,13 @@ local function AddExtra(Model)
 			state.HoodRimJoint.C0 = CFrame.new(0, 0, -(front + width * 1.18))
 		end
 
+		if state.Stroking and #state.ArmJoints == 0 then
+			state.ArmRetry = (state.ArmRetry or 0) - dt
+			if state.ArmRetry <= 0 then
+				state.ArmRetry = 0.4
+				pcall(refreshStrokeArms, state)
+			end
+		end
 		local posing = state.Stroking and not state.PantsOn and #state.ArmJoints > 0
 		if posing then
 			local startZ = -(front - lenB * 0.35)
@@ -1768,6 +1836,12 @@ local function ToggleStroke()
 	extra.StrokePhase = 0
 	if extra.Stroking then
 		extra.LiftTarget = 1
+		pcall(refreshStrokeArms, extra)
+		if extra.PantsOn then
+			pcall(function()
+				extra:DropPants()
+			end)
+		end
 	else
 		extra.LiftTarget = 0
 	end
@@ -1935,7 +2009,7 @@ local function StopMotion()
 	end
 	if m.Extra then
 		m.Extra.LiftTarget = m.OldLiftTarget or 0
-		for _, arm in ipairs(m.Extra.ArmJoints) do
+		for _, arm in ipairs(m.Extra.AllArms or m.Extra.ArmJoints) do
 			if arm.Joint then
 				arm.Joint.C0 = arm.BaseC0
 			end
@@ -2081,13 +2155,6 @@ local function StartMotion(kind, targetModel, targetRecord)
 		LocalAnimator = localAnim and { Anim = localAnim, Parent = localAnim.Parent } or nil,
 		TargetAnimator = targetAnim and { Anim = targetAnim, Parent = targetAnim.Parent } or nil,
 	}
-	if targetRecord and targetRecord.R6 then
-		for key in pairs(motion.TargetJoints) do
-			if string.find(key, "Hip") or string.find(key, "Knee") then
-				motion.TargetJoints[key] = nil
-			end
-		end
-	end
 	ActiveMotion = motion
 	pcall(function()
 		local lighting = game:GetService("Lighting")
@@ -2431,6 +2498,31 @@ local function playVoiceSound()
 	return false
 end
 
+local function alignR6Legs(m, pitchAngle)
+	if not m.TargetR6 then
+		return
+	end
+	local axis = m.H:Cross(Vector3.new(0, 1, 0))
+	if axis.Magnitude < 0.01 then
+		axis = Vector3.xAxis
+	end
+	axis = axis.Unit
+	local rot = CFrame.fromAxisAngle(axis, -pitchAngle)
+	for _, name in ipairs({ "Left Hip", "Right Hip" }) do
+		local entry = m.TargetJoints[name]
+		if entry and entry.Joint and entry.Joint.Parent then
+			local joint = entry.Joint
+			local p0 = joint.Part0
+			if p0 and p0.Parent then
+				local baseWorld = p0.CFrame * entry.C0 * joint.C1:Inverse()
+				local origin = baseWorld.Position
+				local rotatedWorld = CFrame.new(origin) * rot * CFrame.new(-origin) * baseWorld
+				joint.C0 = p0.CFrame:Inverse() * rotatedWorld * joint.C1
+			end
+		end
+	end
+end
+
 local function findLimb(model, names)
 	for _, name in ipairs(names) do
 		local part = model:FindFirstChild(name)
@@ -2515,13 +2607,14 @@ RunService:BindToRenderStep("BBMotion", Enum.RenderPriority.Last.Value, function
 		local tipLocal = pLoc + Vector3.new(0, -pSize.Y * 0.55, -(pSize.Z * 0.5 - 0.06) - 1.05)
 		local tipWorld = localPos + rootCF:VectorToWorldSpace(tipLocal)
 		local desiredButt = tipWorld - H * 0.26
-		local targetPitch = m.TargetR6 and 0 or (-0.92 + thrust * 0.03)
+		local targetPitch = -0.92 + thrust * 0.03
 		local rotCF = CFrame.lookAt(Vector3.zero, H) * CFrame.Angles(targetPitch, 0, 0)
 		local baseCF = CFrame.new(anchor + H * 1.7 + Vector3.new(0, 2.1, 0)) * rotCF
 		local delta = desiredButt - (baseCF * (m.ButtLocal or Vector3.new(0, -0.1, 0.5)))
 		local aligned = CFrame.new(baseCF.Position + delta) * rotCF
 		local rock = H * (0.09 * thrust) + Vector3.new(0, 0.035 * math.sin(t * 10.4), 0)
 		m.TargetHRP.CFrame = CFrame.new(aligned.Position + rock) * (aligned - aligned.Position)
+		alignR6Legs(m, targetPitch)
 
 		setJoint(m.TargetJoints, "LeftHip", CFrame.Angles(1.0, 0, -0.28))
 		setJoint(m.TargetJoints, "RightHip", CFrame.Angles(1.0, 0, 0.28))
@@ -2539,7 +2632,7 @@ RunService:BindToRenderStep("BBMotion", Enum.RenderPriority.Last.Value, function
 
 		if m.Extra then
 			m.Extra.ArmPosed = true
-			for _, arm in ipairs(m.Extra.ArmJoints) do
+			for _, arm in ipairs(m.Extra.AllArms or m.Extra.ArmJoints) do
 				local buttPoint = m.TargetHRP.CFrame * ((m.ButtLocal or Vector3.new(0, -0.1, 0.5)) + Vector3.new(arm.Side * 0.32, 0.05, 0.04))
 				solveArmTo(arm, buttPoint)
 			end
@@ -2559,7 +2652,7 @@ RunService:BindToRenderStep("BBMotion", Enum.RenderPriority.Last.Value, function
 		local baseOffset = pelvisLocal + Vector3.new(0, -pelvisSize.Y * 0.55, -(pelvisSize.Z * 0.5 - 0.06))
 		local baseWorld = localPos + rootCF:VectorToWorldSpace(baseOffset)
 		local tipWorld = baseWorld + H * 1.05
-		local pitchVal = (m.TargetR6 and 0.28 or 0.55) + bob * 0.04
+		local pitchVal = (m.TargetR6 and 1.35 or 0.55) + bob * 0.04
 		local targetRot = CFrame.lookAt(Vector3.zero, -H) * CFrame.Angles(-pitchVal, 0, 0)
 		local headWorldOffset = targetRot:VectorToWorldSpace(m.HeadLocal or Vector3.new(0, 1.5, 0))
 		local headSize = m.HeadSize or Vector3.new(1.4, 1.4, 1.4)
@@ -2568,6 +2661,7 @@ RunService:BindToRenderStep("BBMotion", Enum.RenderPriority.Last.Value, function
 		local desiredMouth = tipWorld + H * (0.12 - 0.38 * suck)
 		local targetPos = desiredMouth - (headWorldOffset + mouthWorldOffset)
 		m.TargetHRP.CFrame = CFrame.new(targetPos) * targetRot
+		alignR6Legs(m, -pitchVal)
 
 		setJoint(m.TargetJoints, "LeftHip", CFrame.Angles(1.35, 0, -0.15))
 		setJoint(m.TargetJoints, "RightHip", CFrame.Angles(1.35, 0, 0.15))
@@ -2586,7 +2680,7 @@ RunService:BindToRenderStep("BBMotion", Enum.RenderPriority.Last.Value, function
 		if m.Extra then
 			m.Extra.ArmPosed = true
 			local head = target:FindFirstChild("Head")
-			for _, arm in ipairs(m.Extra.ArmJoints) do
+			for _, arm in ipairs(m.Extra.AllArms or m.Extra.ArmJoints) do
 				if head and head:IsA("BasePart") then
 					local point = head.Position + Vector3.new(0, 0.14, 0) + arm.Part0.CFrame.RightVector * arm.Side * 0.26
 					solveArmTo(arm, point)
@@ -2603,6 +2697,14 @@ RunService:BindToRenderStep("BBMotion", Enum.RenderPriority.Last.Value, function
 		local zAxis = Vector3.new(0, -1, 0)
 		local xAxis = yAxis:Cross(zAxis).Unit
 		m.LocalRoot.CFrame = CFrame.fromMatrix(localPos, xAxis, yAxis, zAxis)
+		local neckEntry = m.LocalJoints and m.LocalJoints["Neck"]
+		if neckEntry and neckEntry.Joint and neckEntry.Joint.Parent and neckEntry.Joint.Part0 and neckEntry.Joint.Part0.Parent then
+			local joint = neckEntry.Joint
+			local p0 = joint.Part0
+			local baseWorld = p0.CFrame * neckEntry.C0 * joint.C1:Inverse()
+			local desired = CFrame.lookAt(baseWorld.Position, baseWorld.Position + H)
+			joint.C0 = p0.CFrame:Inverse() * desired * joint.C1
+		end
 		local shaftPos = anchor + H * 0.67
 		local baseY = anchor.Y + 0.94
 		if m.Extra and m.Extra.StemA and m.Extra.StemA.Parent then
@@ -2638,7 +2740,7 @@ RunService:BindToRenderStep("BBMotion", Enum.RenderPriority.Last.Value, function
 		end
 		if m.Extra then
 			m.Extra.ArmPosed = true
-			for _, arm in ipairs(m.Extra.ArmJoints) do
+			for _, arm in ipairs(m.Extra.AllArms or m.Extra.ArmJoints) do
 				local point = (m.TargetHRP.CFrame * CFrame.new(arm.Side * 0.48, -0.05, 0.1)).Position
 				solveArmTo(arm, point)
 			end
@@ -2677,7 +2779,7 @@ RunService:BindToRenderStep("BBMotion", Enum.RenderPriority.Last.Value, function
 
 		if m.Extra then
 			m.Extra.ArmPosed = true
-			for _, arm in ipairs(m.Extra.ArmJoints) do
+			for _, arm in ipairs(m.Extra.AllArms or m.Extra.ArmJoints) do
 				local point = (m.TargetHRP.CFrame * CFrame.new(arm.Side * 0.48, 0.1, 0)).Position
 				solveArmTo(arm, point)
 			end
@@ -2696,13 +2798,14 @@ RunService:BindToRenderStep("BBMotion", Enum.RenderPriority.Last.Value, function
 		local tipLocal = pLoc + Vector3.new(0, -pSize.Y * 0.55, -(pSize.Z * 0.5 - 0.06) - 1.05)
 		local tipWorld = localPos + rootCF:VectorToWorldSpace(tipLocal)
 		local desiredButt = tipWorld - H * 0.22
-		local targetPitch = m.TargetR6 and -0.35 or (-1.05 + thrust * 0.03)
+		local targetPitch = -1.05 + thrust * 0.03
 		local rotCF = CFrame.lookAt(Vector3.zero, H) * CFrame.Angles(targetPitch, 0, 0)
 		local baseCF = CFrame.new(anchor + H * 1.3 + Vector3.new(0, 2.2, 0)) * rotCF
 		local delta = desiredButt - (baseCF * (m.ButtLocal or Vector3.new(0, -0.1, 0.5)))
 		local aligned = CFrame.new(baseCF.Position + delta) * rotCF
 		local rock = H * (0.09 * thrust) + Vector3.new(0, 0.03 * math.sin(t * 10.4), 0)
 		m.TargetHRP.CFrame = CFrame.new(aligned.Position + rock) * (aligned - aligned.Position)
+		alignR6Legs(m, targetPitch)
 
 		setJoint(m.TargetJoints, "LeftHip", CFrame.Angles(1.05, 0, -0.22))
 		setJoint(m.TargetJoints, "RightHip", CFrame.Angles(1.05, 0, 0.22))
@@ -2727,7 +2830,7 @@ RunService:BindToRenderStep("BBMotion", Enum.RenderPriority.Last.Value, function
 
 		if m.Extra then
 			m.Extra.ArmPosed = true
-			for _, arm in ipairs(m.Extra.ArmJoints) do
+			for _, arm in ipairs(m.Extra.AllArms or m.Extra.ArmJoints) do
 				local buttPoint = m.TargetHRP.CFrame * ((m.ButtLocal or Vector3.new(0, -0.1, 0.5)) + Vector3.new(arm.Side * 0.32, 0.05, 0.04))
 				solveArmTo(arm, buttPoint)
 			end
