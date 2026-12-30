@@ -1,7 +1,7 @@
 local Settings = ...
 	or { Collisions = false, Simulate_Physics_On_LocalPlayer_Only = false, ForceAllRigs = false, Only_Others = false }
 
-warn("[BB] build 2026-12-30-v43 direct-arms-constraints-off")
+warn("[BB] build 2026-12-30-v44 single-direct-arm")
 -- ForceAllRigs is basically forcing the changes on all humanoids that it finds
 
 --[[
@@ -1350,9 +1350,13 @@ local function AddExtra(Model)
 				end
 			end
 			buildDirect(1, { "RightUpperArm" }, { "RightLowerArm" }, { "RightHand" }, false)
-			buildDirect(-1, { "LeftUpperArm" }, { "LeftLowerArm" }, { "LeftHand" }, false)
 			if #directArms == 0 then
 				buildDirect(1, { "Right Arm" }, {}, {}, true)
+			end
+			if #directArms == 0 then
+				buildDirect(-1, { "LeftUpperArm" }, { "LeftLowerArm" }, { "LeftHand" }, false)
+			end
+			if #directArms == 0 then
 				buildDirect(-1, { "Left Arm" }, {}, {}, true)
 			end
 		end
