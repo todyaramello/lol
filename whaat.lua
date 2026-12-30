@@ -1,7 +1,7 @@
 local Settings = ...
 	or { Collisions = false, Simulate_Physics_On_LocalPlayer_Only = false, ForceAllRigs = false, Only_Others = false }
 
-warn("[BB] build 2026-12-30-v32 naked-everyone arm-ik-c1-fix")
+warn("[BB] build 2026-12-30-v33 nipples-bigger r15-arm-upvector r6-tip-stroke")
 -- ForceAllRigs is basically forcing the changes on all humanoids that it finds
 
 --[[
@@ -195,9 +195,9 @@ local function ApplyRig(Model, R6)
 			local brightness = (base.R + base.G + base.B) / 3
 			local nipColor
 			if brightness < 0.45 then
-				nipColor = base:Lerp(Color3.fromRGB(52, 30, 22), 0.45)
+				nipColor = base:Lerp(Color3.fromRGB(35, 18, 12), 0.55)
 			else
-				nipColor = base:Lerp(Color3.fromRGB(225, 120, 135), 0.5)
+				nipColor = base:Lerp(Color3.fromRGB(215, 105, 120), 0.55)
 			end
 			local sides = { -1, 1 }
 			local nipList = {}
@@ -205,8 +205,8 @@ local function ApplyRig(Model, R6)
 				local nip = Instance.new("Part")
 				nip.Name = side == 1 and "NipR" or "NipL"
 				nip.Shape = Enum.PartType.Ball
-				local s = 0.13 + 0.07 * (profile.Breast or 1)
-				nip.Size = Vector3.new(s, s, s * 0.85)
+				local s = 0.2 + 0.09 * (profile.Breast or 1)
+				nip.Size = Vector3.new(s, s, s * 0.8)
 				nip.Color = nipColor
 				nip.Material = Enum.Material.SmoothPlastic
 				nip.Anchored = false
@@ -215,7 +215,7 @@ local function ApplyRig(Model, R6)
 				nip.CanQuery = false
 				nip.Massless = true
 				nip.Parent = brst
-				nip.CFrame = brst.CFrame * CFrame.new(side * brst.Size.X * 0.23, brst.Size.Y * 0.02, brst.Size.Z * 0.47)
+				nip.CFrame = brst.CFrame * CFrame.new(side * brst.Size.X * 0.25, brst.Size.Y * 0.02, brst.Size.Z * 0.5 + 0.06)
 				local w = Instance.new("WeldConstraint")
 				w.Part0 = nip
 				w.Part1 = brst
@@ -706,7 +706,7 @@ local function solveArmTo(arm, target)
 		local elbowDir = (dir * cosA + pole * sinA).Unit
 		upperDir = elbowDir
 	end
-	local vUpper = baseUpperWorld.Position - S
+	local vUpper = -baseUpperWorld.UpVector
 	if vUpper.Magnitude < 0.05 then
 		vUpper = upperDir
 	end
@@ -716,7 +716,7 @@ local function solveArmTo(arm, target)
 	if hasLower then
 		local elbowPivot = (newUpperWorld * arm.BaseElbowC0).Position
 		local baseLowerWorld = newUpperWorld * arm.BaseElbowC0 * elbowJoint.C1:Inverse()
-		local vLower = baseLowerWorld.Position - elbowPivot
+		local vLower = -baseLowerWorld.UpVector
 		local lowerDir = target - elbowPivot
 		if lowerDir.Magnitude < 0.02 then
 			lowerDir = dir
@@ -1312,7 +1312,9 @@ local function AddExtra(Model)
 		end
 		local posing = state.Stroking and not state.PantsOn and #state.ArmJoints > 0
 		if posing then
-			local startZ = -(front - lenB * 0.35)
+			local firstArm = state.ArmJoints[1]
+			local hasElbow = firstArm and firstArm.Elbow ~= nil
+			local startZ = hasElbow and -(front - lenB * 0.35) or -(front - lenB * 0.12)
 			local endZ = -(front + width * 0.9)
 			local gripZ = startZ + (endZ - startZ) * strokeT
 			local stemBCF = state.StemB.CFrame
