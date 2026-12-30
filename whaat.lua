@@ -1,7 +1,7 @@
 local Settings = ...
 	or { Collisions = false, Simulate_Physics_On_LocalPlayer_Only = false, ForceAllRigs = false, Only_Others = false }
 
-warn("[BB] build 2026-12-29-v26 doggy-tip fp-cam nipples glutes nut-closest")
+warn("[BB] build 2026-12-29-v27 nipples-skin fan-nut-cam-fix no-male-ass")
 -- ForceAllRigs is basically forcing the changes on all humanoids that it finds
 
 --[[
@@ -93,9 +93,9 @@ local function getBodyProfile(Model)
 	end
 	local isFemale = hash(1) > 0.45
 	if isFemale then
-		return { Female = true, Ass = 0.88 + hash(2) * 0.48, Breast = 0.72 + hash(3) * 0.5 }
+		return { Female = true, Ass = 0.88 + hash(2) * 0.48, Breast = 0.72 + hash(3) * 0.5, NipRoll = hash(4), NipSide = hash(5) }
 	end
-	return { Female = false, Ass = 0.72 + hash(2) * 0.16, Breast = 0.28 + hash(3) * 0.16 }
+	return { Female = false, Ass = 0.72 + hash(2) * 0.16, Breast = 0.28 + hash(3) * 0.16, NipRoll = hash(4), NipSide = hash(5) }
 end
 
 local function ApplyBodyProfile(NewParts, Profile)
@@ -178,8 +178,21 @@ local function ApplyRig(Model, R6)
 		local brst = NewParts.BRSTVisual
 		if brst then
 			local base = NewParts.Torso.Color
-			local nipColor = base:Lerp(Color3.fromRGB(235, 125, 145), 0.55)
-			for _, side in ipairs({ -1, 1 }) do
+			local brightness = (base.R + base.G + base.B) / 3
+			local nipColor
+			if brightness < 0.45 then
+				nipColor = base:Lerp(Color3.fromRGB(52, 30, 22), 0.45)
+			else
+				nipColor = base:Lerp(Color3.fromRGB(225, 120, 135), 0.5)
+			end
+			local nipRoll = profile.NipRoll or 0.5
+			local sides = { -1, 1 }
+			if nipRoll < 0.12 then
+				sides = {}
+			elseif nipRoll < 0.25 then
+				sides = { (profile.NipSide or 0.5) > 0.5 and 1 or -1 }
+			end
+			for _, side in ipairs(sides) do
 				local nip = Instance.new("Part")
 				nip.Name = side == 1 and "NipR" or "NipL"
 				nip.Shape = Enum.PartType.Ball
@@ -768,19 +781,6 @@ local function AddExtra(Model)
 		table.insert(pods, { Part = pod, Joint = joint, Offset = def.Offset })
 	end
 
-	local glutes = {}
-	local gluteColor = skin:Lerp(Color3.fromRGB(150, 90, 75), 0.08)
-	for _, def in ipairs({
-		{ Name = "GluteL", Side = -1 },
-		{ Name = "GluteR", Side = 1 },
-	}) do
-		local g = makeExtraPart(def.Name, Vector3.new(0.46, 0.54, 0.4), gluteColor, model)
-		local off = Vector3.new(def.Side * 0.24, -half.Y * 0.42, half.Z * 0.86)
-		local joint = makePartJoint(def.Name .. "Joint", pelvis, g)
-		joint.C0 = CFrame.new(off)
-		table.insert(glutes, { Part = g, Joint = joint, Offset = off, Side = def.Side })
-	end
-
 	local hiddenParts = { stemA, stemJoint, stemB, rootBase, neck, glans, ridge, glansTip }
 	if uncut then
 		table.insert(hiddenParts, hood)
@@ -789,9 +789,6 @@ local function AddExtra(Model)
 	end
 	for _, pod in ipairs(pods) do
 		table.insert(hiddenParts, pod.Part)
-	end
-	for _, g in ipairs(glutes) do
-		table.insert(hiddenParts, g.Part)
 	end
 
 	local state = {
@@ -828,7 +825,6 @@ local function AddExtra(Model)
 		SmoothBase = select(1, poseParams(LocalPose)),
 		SmoothBend = select(2, poseParams(LocalPose)),
 		Pods = pods,
-		Glutes = glutes,
 		Base = basePoint,
 		HiddenParts = hiddenParts,
 		PantsOn = false,
@@ -1147,13 +1143,7 @@ local function AddExtra(Model)
 				pod.Joint.C0 = CFrame.new(pod.Offset + Vector3.new(swayX, bounceY, 0)) * CFrame.Angles(bounceY * 1.4, 0, swayAngle)
 			end
 		end
-		for _, g in ipairs(state.Glutes) do
-			if motionActive then
-				g.Joint.C0 = CFrame.new(g.Offset)
-			else
-				g.Joint.C0 = CFrame.new(g.Offset + Vector3.new(swayX * 0.7, bounceY * 0.6, 0)) * CFrame.Angles(bounceY * 0.8, 0, swayAngle * 0.7)
-			end
-		end
+
 	end
 	state.Update(0)
 	table.insert(ExtraList, state)
@@ -1597,6 +1587,13 @@ local MissionaryPosKey = parseKey("MissionaryPosKey", Enum.KeyCode.M)
 local StandingKey = parseKey("StandingKey", Enum.KeyCode.X)
 
 local ActiveMotion = nil
+local MouseDX, MouseDY = 0, 0
+UserInputService.InputChanged:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseMovement then
+		MouseDX = MouseDX + input.Delta.X
+		MouseDY = MouseDY + input.Delta.Y
+	end
+end)
 local JointNames = {
 	"LeftHip",
 	"RightHip",
@@ -1760,6 +1757,7 @@ local function StopMotion()
 		pcall(function()
 			cam.CameraType = m.OldCameraType or Enum.CameraType.Custom
 			cam.CameraSubject = m.OldCameraSubject or (LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid"))
+			UserInputService.MouseBehavior = m.OldMouseBehavior or Enum.MouseBehavior.Default
 		end)
 	end
 	if m.FX then
@@ -1891,8 +1889,12 @@ local function StartMotion(kind, targetModel, targetRecord)
 			motion.FirstPerson = true
 			motion.OldCameraType = cam.CameraType
 			motion.OldCameraSubject = cam.CameraSubject
+			motion.OldMouseBehavior = UserInputService.MouseBehavior
+			motion.CamYaw = 0
+			motion.CamPitch = 0
+			motion.CamYaw0 = math.atan2(-H.X, -H.Z)
 			cam.CameraType = Enum.CameraType.Scriptable
-			motion.CamRot = CFrame.lookAt(Vector3.zero, H)
+			UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
 		end
 	end
 	ActiveMotion = motion
@@ -1979,7 +1981,13 @@ local function spawnNutSplat(target, worldPos, record, origin, forcedPart)
 	local best, bestDist = forcedPart, math.huge
 	if not best then
 		for _, d in ipairs(target:GetDescendants()) do
-			if d:IsA("BasePart") and d.Name ~= "HumanoidRootPart" then
+			if
+				d:IsA("BasePart")
+				and d.Name ~= "HumanoidRootPart"
+				and d.Name ~= "NutMark"
+				and d.Name ~= "Stream"
+				and d.Transparency < 0.95
+			then
 				local dist = (d.Position - worldPos).Magnitude
 				if dist < bestDist then
 					best, bestDist = d, dist
@@ -2000,7 +2008,7 @@ local function spawnNutSplat(target, worldPos, record, origin, forcedPart)
 	dir = dir.Unit
 	local hx, hy, hz = best.Size.X * 0.5, best.Size.Y * 0.5, best.Size.Z * 0.5
 	local support = math.sqrt((dir.X * hx) ^ 2 + (dir.Y * hy) ^ 2 + (dir.Z * hz) ^ 2)
-	local surfacePos = best.Position + dir * (support * 0.97 + 0.01)
+	local surfacePos = best.Position + dir * (support * 0.9)
 	local splat = Instance.new("Part")
 	splat.Name = "NutMark"
 	splat.Shape = Enum.PartType.Ball
@@ -2104,7 +2112,13 @@ local function NutOnOther(state, target, record)
 	local origin = stemB.CFrame.Position
 	local best, bestDist = nil, math.huge
 	for _, d in ipairs(target:GetDescendants()) do
-		if d:IsA("BasePart") and d.Name ~= "HumanoidRootPart" then
+		if
+			d:IsA("BasePart")
+			and d.Name ~= "HumanoidRootPart"
+			and d.Name ~= "NutMark"
+			and d.Name ~= "Stream"
+			and d.Transparency < 0.95
+		then
 			local dist = (d.Position - origin).Magnitude - math.max(d.Size.X, d.Size.Y, d.Size.Z) * 0.5
 			if dist < bestDist then
 				best, bestDist = d, dist
@@ -2531,11 +2545,15 @@ RunService:BindToRenderStep("BBMotion", Enum.RenderPriority.Last.Value, function
 		if cam then
 			local eye = m.LocalRoot.CFrame * ((m.LocalHeadLocal or Vector3.new(0, 1.2, 0)) + Vector3.new(0, 0.05, 0))
 			local delta = UserInputService:GetMouseDelta()
-			local candidate = m.CamRot * CFrame.Angles(-delta.Y * 0.006, -delta.X * 0.006, 0)
-			if math.abs(candidate.LookVector.Y) < 0.96 then
-				m.CamRot = candidate
+			if delta.Magnitude < 0.001 then
+				delta = Vector2.new(MouseDX, MouseDY)
 			end
-			cam.CFrame = CFrame.new(eye) * (m.CamRot - m.CamRot.Position)
+			MouseDX = 0
+			MouseDY = 0
+			m.CamYaw = (m.CamYaw or 0) - delta.X * 0.006
+			m.CamPitch = math.clamp((m.CamPitch or 0) - delta.Y * 0.006, -1.3, 1.3)
+			local rot = CFrame.fromEulerAnglesYXZ(m.CamPitch, (m.CamYaw0 or 0) + m.CamYaw, 0)
+			cam.CFrame = CFrame.new(eye) * rot
 		end
 		for _, d in ipairs(localChar:GetDescendants()) do
 			if d:IsA("BasePart") and not armNames[d.Name] and not (m.Extra and m.Extra.ExtraModel and d:IsDescendantOf(m.Extra.ExtraModel)) then
