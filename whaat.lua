@@ -1,7 +1,7 @@
 local Settings = ...
 	or { Collisions = false, Simulate_Physics_On_LocalPlayer_Only = false, ForceAllRigs = false, Only_Others = false }
 
-warn("[BB] build 2026-12-30-v34 nipples-calc-rig r15-elbow-vector-ik")
+warn("[BB] build 2026-12-30-v35 nipples-tuned late-cloth-pull arms-render-ik")
 -- ForceAllRigs is basically forcing the changes on all humanoids that it finds
 
 --[[
@@ -171,6 +171,17 @@ local function ApplyRig(Model, R6)
 	end)
 	-- added stuff. (Ukiyo)
 	Model.ChildAdded:Connect(function(child)
+		if Settings.NakedEveryone ~= false and (child:IsA("Shirt") or child:IsA("Pants")) then
+			task.defer(function()
+				if child and child.Parent then
+					child:Destroy()
+				end
+				if NewParts then
+					setRigShirtState(NewParts, false)
+				end
+			end)
+			return
+		end
 		if child:IsA("Clothing") and NewModel.Parent then
 			DressUp(Model, NewModel)
 		end
@@ -208,7 +219,7 @@ local function ApplyRig(Model, R6)
 				local nip = Instance.new("Part")
 				nip.Name = side == 1 and "NipR" or "NipL"
 				nip.Shape = Enum.PartType.Ball
-				local s = 0.12 + 0.08 * breastScale
+				local s = 0.09 + 0.05 * breastScale
 				nip.Size = Vector3.new(s, s, s * 0.75)
 				nip.Color = nipColor
 				nip.Material = Enum.Material.SmoothPlastic
@@ -217,7 +228,7 @@ local function ApplyRig(Model, R6)
 				nip.CanTouch = false
 				nip.CanQuery = false
 				nip.Massless = true
-				local off = CFrame.new(side * brst.Size.X * 0.22, brst.Size.Y * 0.02, brst.Size.Z * 0.5 + 0.04 + 0.02 * breastScale)
+				local off = CFrame.new(side * brst.Size.X * 0.21, brst.Size.Y * 0.02, brst.Size.Z * 0.5 + 0.02 + 0.015 * breastScale)
 				nip.Parent = brst
 				nip.CFrame = brst.CFrame * off
 				table.insert(nipList, nip)
@@ -2902,6 +2913,44 @@ RunService:BindToRenderStep("BBFirstPerson", Enum.RenderPriority.Last.Value, fun
 		for _, d in ipairs(record.Extra.ExtraModel:GetDescendants()) do
 			if d:IsA("BasePart") then
 				d.LocalTransparencyModifier = 0
+			end
+		end
+		local extra = record.Extra
+		local showArms = extra.Stroking or (ActiveMotion ~= nil)
+		if showArms and character then
+			for _, d in ipairs(character:GetDescendants()) do
+				if
+					d:IsA("BasePart")
+					and (
+						d.Name == "LeftUpperArm"
+						or d.Name == "LeftLowerArm"
+						or d.Name == "LeftHand"
+						or d.Name == "RightUpperArm"
+						or d.Name == "RightLowerArm"
+						or d.Name == "RightHand"
+						or d.Name == "Left Arm"
+						or d.Name == "Right Arm"
+					)
+				then
+					d.LocalTransparencyModifier = 0
+				end
+			end
+		end
+		if extra.Stroking and not extra.PantsOn and extra.StemB and #extra.ArmJoints > 0 then
+			local stemB = extra.StemB
+			local width = stemB.Size.X / 0.95
+			local front = stemB.Size.Z / 2
+			local lenB = stemB.Size.Z
+			local strokeT = 0.5 - 0.5 * math.cos(extra.StrokePhase)
+			local firstArm = extra.ArmJoints[1]
+			local hasElbow = firstArm and firstArm.Elbow ~= nil
+			local startZ = hasElbow and -(front - lenB * 0.35) or -(front - lenB * 0.12)
+			local endZ = -(front + width * 0.9)
+			local gripZ = startZ + (endZ - startZ) * strokeT
+			local stemBCF = stemB.CFrame
+			for _, arm in ipairs(extra.ArmJoints) do
+				local target = (stemBCF * CFrame.new(arm.Side * width * 0.5, 0, gripZ)).Position
+				solveArmTo(arm, target)
 			end
 		end
 	end
