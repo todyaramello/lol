@@ -1,7 +1,7 @@
 local Settings = ...
 	or { Collisions = false, Simulate_Physics_On_LocalPlayer_Only = false, ForceAllRigs = false, Only_Others = false }
 
-warn("[BB] build 2026-12-30-v44 single-direct-arm")
+warn("[BB] build 2026-12-30-v45 avatar-gender-detection")
 -- ForceAllRigs is basically forcing the changes on all humanoids that it finds
 
 --[[
@@ -637,6 +637,12 @@ local function PullCharacterPants(model, record)
 	end
 	if record.Rig then
 		HideRigPants(record.Rig)
+	end
+	if record.Extra then
+		record.Extra.PantsOn = false
+		for _, part in ipairs(record.Extra.HiddenParts) do
+			part.Transparency = 0
+		end
 	end
 	if pivot and #parts > 0 then
 		local slidePivot = pivot * CFrame.new(0, -1.4, 0.03) * CFrame.Angles(math.rad(6), 0, math.rad(2))
@@ -1456,18 +1462,26 @@ local function AddExtra(Model)
 	state.BounceSpring.Speed = 8
 	state.BounceSpring.Damper = 0.18
 
-	if LocalPants then
-		local template, tint = getPantsInfo(Model)
-		ensurePants(Model, template, tint)
-		state.PantsOn = true
-		for _, part in ipairs(hiddenParts) do
-			part.Transparency = 1
+	if LocalPlayer and Model == LocalPlayer.Character then
+		if LocalPants then
+			local template, tint = getPantsInfo(Model)
+			ensurePants(Model, template, tint)
+			state.PantsOn = true
+			for _, part in ipairs(hiddenParts) do
+				part.Transparency = 1
+			end
+		else
+			local pants = Model:FindFirstChildOfClass("Pants")
+			if pants then
+				getPantsInfo(Model)
+				pants:Destroy()
+			end
 		end
 	else
-		local pants = Model:FindFirstChildOfClass("Pants")
-		if pants then
-			getPantsInfo(Model)
-			pants:Destroy()
+		local hide = Settings.NakedEveryone == false
+		state.PantsOn = hide
+		for _, part in ipairs(hiddenParts) do
+			part.Transparency = hide and 1 or 0
 		end
 	end
 
@@ -2002,6 +2016,75 @@ end
 
 local LocalGender = Settings.Gender == "male" and "male" or "female"
 
+local function guessGender(model)
+	local players = game:GetService("Players")
+	local player = players:GetPlayerFromCharacter(model)
+	if Settings.PlayerGenders and player then
+		local ov = Settings.PlayerGenders[player.UserId]
+			or Settings.PlayerGenders[tostring(player.UserId)]
+			or Settings.PlayerGenders[player.Name]
+		if ov then
+			local s = string.lower(tostring(ov))
+			if s == "male" or s == "m" or s == "boy" or s == "man" then
+				return "male"
+			elseif s == "female" or s == "f" or s == "girl" or s == "woman" then
+				return "female"
+			end
+		end
+	end
+	local score = 0
+	if model then
+		for _, d in ipairs(model:GetDescendants()) do
+			local nm = string.lower(d.Name)
+			if
+				nm:find("skirt")
+				or nm:find("dress")
+				or nm:find("bikini")
+				or nm:find("panties")
+				or nm:find("thong")
+				or nm:find("leotard")
+				or nm:find("swimsuit")
+				or nm:find("heels")
+				or nm:find("bride")
+				or nm:find("female")
+				or nm:find("woman")
+			then
+				score = score + 2
+			elseif nm:find("beard") or nm:find("mustache") or nm:find("male") then
+				score = score - 2
+			end
+		end
+		local hum = model:FindFirstChildOfClass("Humanoid")
+		if hum then
+			local ok, desc = pcall(function()
+				return hum:GetAppliedDescription()
+			end)
+			if ok and desc then
+				local w = desc.BodyWidthScale
+				local depth = desc.BodyDepthScale
+				local bt = desc.BodyTypeScale
+				if type(w) == "number" and type(depth) == "number" then
+					local avg = (w + depth) * 0.5
+					if avg <= 0.92 then
+						score = score + 1
+					elseif avg >= 1.04 then
+						score = score - 1
+					end
+				end
+				if type(bt) == "number" and bt >= 0.45 then
+					score = score + 1
+				end
+			end
+		end
+	end
+	if score ~= 0 then
+		return score > 0 and "female" or "male"
+	end
+	local id = player and player.UserId or 0
+	local h = (id * 2654435761) % 1000 / 1000
+	return h > 0.5 and "female" or "male"
+end
+
 local function UpdateCharacter(Model, ApplyPhysics)
 	local record = CharacterRecords[Model]
 	if not record then
@@ -2010,8 +2093,12 @@ local function UpdateCharacter(Model, ApplyPhysics)
 	if ApplyPhysics ~= nil then
 		record.ApplyPhysics = ApplyPhysics
 	end
-	local wantRig = (not record.IsLocal) or LocalGender == "female"
-	local wantExtra = record.IsLocal and LocalGender == "male" and Settings.ShowExtra ~= false
+	if not record.IsLocal and not record.Gender then
+		record.Gender = guessGender(Model)
+	end
+	local otherMale = (not record.IsLocal) and record.Gender == "male"
+	local wantRig = ((not record.IsLocal) and not otherMale) or (record.IsLocal and LocalGender == "female")
+	local wantExtra = Settings.ShowExtra ~= false and ((record.IsLocal and LocalGender == "male") or otherMale)
 
 	if wantRig and not record.Rig then
 		if not record.IsLocal then
@@ -2045,7 +2132,7 @@ local function UpdateCharacter(Model, ApplyPhysics)
 		end
 	end
 
-	if not record.IsLocal and Settings.NakedEveryone ~= false and record.Rig then
+	if not record.IsLocal and Settings.NakedEveryone ~= false then
 		if not record.PantsPulled then
 			pcall(PullCharacterPants, Model, record)
 		end
@@ -2432,6 +2519,12 @@ local function StartMotion(kind, targetModel, targetRecord)
 		local rp = targetRecord.RigParts
 		if rp.LeftCHK and rp.RightCHK and rp.LeftCHK.Parent and rp.RightCHK.Parent then
 			local bw = (rp.LeftCHK.Position + rp.RightCHK.Position) * 0.5
+			buttLocal = targetHRP.CFrame:PointToObjectSpace(bw)
+		end
+	else
+		local pel = targetModel:FindFirstChild("LowerTorso") or targetModel:FindFirstChild("UpperTorso") or targetModel:FindFirstChild("Torso")
+		if pel and pel:IsA("BasePart") then
+			local bw = (pel.CFrame * CFrame.new(0, -pel.Size.Y * 0.18, pel.Size.Z * 0.5)).Position
 			buttLocal = targetHRP.CFrame:PointToObjectSpace(bw)
 		end
 	end
@@ -3442,6 +3535,7 @@ local function VerifyRigAndApply(instance, ApplyPhysics)
 			Model = instance,
 			IsLocal = isLocal,
 			R6 = R6,
+			Gender = (not isLocal) and guessGender(instance) or nil,
 			Hidden = hidden,
 			ApplyPhysics = ApplyPhysics,
 		}
