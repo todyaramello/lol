@@ -1,7 +1,7 @@
 local Settings = ...
 	or { Collisions = false, Simulate_Physics_On_LocalPlayer_Only = false, ForceAllRigs = false, Only_Others = false }
 
-warn("[BB] build 2026-12-30-v42 fake-arm-stroke no-body-edit")
+warn("[BB] build 2026-12-30-v43 direct-arms-constraints-off")
 -- ForceAllRigs is basically forcing the changes on all humanoids that it finds
 
 --[[
@@ -1282,12 +1282,60 @@ local function AddExtra(Model)
 					end
 					local baseCF = upper.CFrame
 					local shoulder = (baseCF * CFrame.new(0, upper.Size.Y * 0.5, 0)).Position
+					local cons = {}
+					local function collectCons(p)
+						for _, d in ipairs(p:GetDescendants()) do
+							if d:IsA("Constraint") or d:IsA("JointInstance") then
+								table.insert(cons, { Obj = d, Enabled = d:IsA("Constraint") and d.Enabled or nil })
+							end
+						end
+					end
+					collectCons(upper)
+					if lower then
+						collectCons(lower)
+					end
+					if hand then
+						collectCons(hand)
+					end
+					local partSet = { [upper] = true }
+					if lower then
+						partSet[lower] = true
+					end
+					if hand then
+						partSet[hand] = true
+					end
+					local existing = {}
+					for _, c in ipairs(cons) do
+						existing[c.Obj] = true
+					end
+					for _, d in ipairs(Model:GetDescendants()) do
+						if d:IsA("Constraint") and not existing[d] then
+							local hit = false
+							pcall(function()
+								if d:IsA("WeldConstraint") then
+									hit = partSet[d.Part0] or partSet[d.Part1]
+								else
+									if d.Attachment0 and partSet[d.Attachment0.Parent] then
+										hit = true
+									end
+									if d.Attachment1 and partSet[d.Attachment1.Parent] then
+										hit = true
+									end
+								end
+							end)
+							if hit then
+								table.insert(cons, { Obj = d, Enabled = d.Enabled })
+								existing[d] = true
+							end
+						end
+					end
 					table.insert(directArms, {
 						Side = side,
 						Torso = torso,
 						Upper = upper,
 						Lower = lower,
 						Hand = hand,
+						Cons = cons,
 						ShoulderLocal = torso.CFrame:PointToObjectSpace(shoulder),
 						UpperRel = torso.CFrame:ToObjectSpace(upper.CFrame),
 						LowerRel = lower and torso.CFrame:ToObjectSpace(lower.CFrame) or nil,
@@ -1367,7 +1415,7 @@ local function AddExtra(Model)
 		HoodRimJoint = hoodRimJoint,
 		ArmJoints = armJoints,
 		AllArms = allArms,
-		DirectArms = {},
+		DirectArms = directArms,
 		DirectPosed = false,
 		ArmPosed = false,
 		Uncut = uncut,
@@ -3242,6 +3290,15 @@ RunService:BindToRenderStep("BBFirstPerson", Enum.RenderPriority.Last.Value, fun
 			local gripZ = startZ + (endZ - startZ) * strokeT
 			local stemBCF = stemB.CFrame
 			for _, arm in ipairs(extra.DirectArms) do
+				if arm.Cons then
+					for _, c in ipairs(arm.Cons) do
+						if c.Obj and c.Obj.Parent and c.Obj:IsA("Constraint") then
+							pcall(function()
+								c.Obj.Enabled = false
+							end)
+						end
+					end
+				end
 				if arm.Upper then
 					arm.Upper.Anchored = true
 				end
@@ -3277,6 +3334,15 @@ RunService:BindToRenderStep("BBFirstPerson", Enum.RenderPriority.Last.Value, fun
 				end
 				if arm.Hand and arm.Hand.Parent then
 					arm.Hand.Anchored = arm.HandAnchored or false
+				end
+				if arm.Cons then
+					for _, c in ipairs(arm.Cons) do
+						if c.Obj and c.Obj.Parent and c.Obj:IsA("Constraint") and c.Enabled ~= nil then
+							pcall(function()
+								c.Obj.Enabled = c.Enabled
+							end)
+						end
+					end
 				end
 			end
 			extra.DirectPosed = false
