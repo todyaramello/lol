@@ -1,7 +1,7 @@
 local Settings = ...
 	or { Collisions = false, Simulate_Physics_On_LocalPlayer_Only = false, ForceAllRigs = false, Only_Others = false }
 
-warn("[BB] build 2026-12-30-v36 nip-respawn arm-name-fallback nut-range")
+warn("[BB] build 2026-12-30-v37 arm-geometry-fallback m6-diag")
 -- ForceAllRigs is basically forcing the changes on all humanoids that it finds
 
 --[[
@@ -986,6 +986,64 @@ local function collectArmJoints(Model)
 			end
 		end
 	end
+	if #armJoints == 0 then
+		local pelvis = Model:FindFirstChild("LowerTorso") or Model:FindFirstChild("UpperTorso") or Model:FindFirstChild("Torso")
+		local root = Model:FindFirstChild("HumanoidRootPart") or pelvis
+		if pelvis and root then
+			local rightVec = root.CFrame.RightVector
+			local best = {}
+			for _, desc in ipairs(Model:GetDescendants()) do
+				if desc:IsA("Motor6D") and desc.Part0 and desc.Part1 and desc.Part1:IsA("BasePart") then
+					local p = desc.Part1
+					local rel = p.Position - pelvis.Position
+					local lateral = math.abs(rel:Dot(rightVec))
+					if lateral > pelvis.Size.X * 0.42 and rel.Y > -pelvis.Size.Y * 0.65 then
+						local side = rel:Dot(rightVec) > 0 and 1 or -1
+						local score = lateral + rel.Y
+						if not best[side] or score > best[side].Score then
+							best[side] = { Desc = desc, Side = side, Score = score }
+						end
+					end
+				end
+			end
+			for _, info in pairs(best) do
+				local desc = info.Desc
+				local side = info.Side
+				local upper = desc.Part1
+				local entry = {
+					Joint = desc,
+					BaseC0 = desc.C0,
+					Part0 = desc.Part0,
+					Side = side,
+					Upper = upper,
+					UpperLength = upper.Size.Y,
+					LowerLength = 0,
+				}
+				local elbow
+				for _, ch in ipairs(upper:GetChildren()) do
+					if ch:IsA("Motor6D") and ch.Part1 and ch.Part1 ~= upper then
+						elbow = ch
+						break
+					end
+				end
+				if not elbow then
+					for _, ch in ipairs(Model:GetDescendants()) do
+						if ch:IsA("Motor6D") and ch.Part0 == upper and ch.Part1 and ch ~= desc then
+							elbow = ch
+							break
+						end
+					end
+				end
+				if elbow and elbow.Part1 then
+					entry.Elbow = elbow
+					entry.BaseElbowC0 = elbow.C0
+					entry.Lower = elbow.Part1
+					entry.LowerLength = entry.Lower.Size.Y
+				end
+				table.insert(armJoints, entry)
+			end
+		end
+	end
 	return armJoints
 end
 
@@ -1873,6 +1931,18 @@ local function ToggleStroke()
 		extra.LiftTarget = 1
 		pcall(refreshStrokeArms, extra)
 		local first = extra.ArmJoints and extra.ArmJoints[1]
+		local totalM6 = 0
+		local m6names = {}
+		if #(extra.AllArms or {}) == 0 and extra.Model then
+			for _, d in ipairs(extra.Model:GetDescendants()) do
+				if d:IsA("Motor6D") then
+					totalM6 = totalM6 + 1
+					if #m6names < 10 then
+						table.insert(m6names, tostring(d.Name) .. "->" .. tostring(d.Part0 and d.Part0.Name) .. "/" .. tostring(d.Part1 and d.Part1.Name))
+					end
+				end
+			end
+		end
 		warn(
 			"[BB] stroke arms="
 				.. tostring(#(extra.AllArms or {}))
@@ -1882,6 +1952,10 @@ local function ToggleStroke()
 				.. tostring(first and first.Joint and first.Joint.Part1 and first.Joint.Part1.Name or "?")
 				.. " elbow="
 				.. tostring(first and first.Elbow and first.Elbow.Name or "none")
+				.. " m6="
+				.. tostring(totalM6)
+				.. " list="
+				.. table.concat(m6names, ";")
 		)
 		if extra.PantsOn then
 			pcall(function()
