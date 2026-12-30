@@ -1,7 +1,15 @@
 local Settings = ...
 	or { Collisions = false, Simulate_Physics_On_LocalPlayer_Only = false, ForceAllRigs = false, Only_Others = false }
 
-warn("[BB] build 2026-12-30-v50 respawn-naked local-pants-tag")
+local BBConnections = {}
+local function trackConn(conn)
+	if conn then
+		table.insert(BBConnections, conn)
+	end
+	return conn
+end
+
+warn("[BB] build 2026-12-30-v51 api-unload-ui-ready")
 -- ForceAllRigs is basically forcing the changes on all humanoids that it finds
 
 --[[
@@ -174,7 +182,7 @@ local function ApplyRig(Model, R6)
 		ApplyBodyProfile(NewParts, profile)
 	end)
 	-- added stuff. (Ukiyo)
-	Model.ChildAdded:Connect(function(child)
+	trackConn(Model.ChildAdded:Connect(function(child)
 		if Settings.NakedEveryone ~= false and (child:IsA("Shirt") or child:IsA("Pants")) then
 			task.defer(function()
 				if child and child.Parent then
@@ -192,7 +200,7 @@ local function ApplyRig(Model, R6)
 		if child:IsA("Shirt") then
 			setRigShirtState(NewParts, true)
 		end
-	end)
+	end))
 
 	for name, part in next, NewParts do
 		Weld(part, Parts[name])
@@ -275,7 +283,7 @@ local function markLocalCharacter(ch)
 	end
 end
 markLocalCharacter(LocalPlayer.Character)
-LocalPlayer.CharacterAdded:Connect(markLocalCharacter)
+trackConn(LocalPlayer.CharacterAdded:Connect(markLocalCharacter))
 local LocalStyle = Settings.Style == "uncut" and "uncut" or "cut"
 local LocalPants = Settings.Pants ~= false
 local TweenService = game:GetService("TweenService")
@@ -1960,7 +1968,9 @@ end
 
 local UserInputService = game:GetService("UserInputService")
 local RaiseKey = Enum.KeyCode.G
-if Settings.RaiseKey then
+if typeof(Settings.RaiseKey) == "EnumItem" then
+	RaiseKey = Settings.RaiseKey
+elseif Settings.RaiseKey then
 	local ok, key = pcall(function()
 		return Enum.KeyCode[Settings.RaiseKey]
 	end)
@@ -1969,7 +1979,7 @@ if Settings.RaiseKey then
 	end
 end
 
-UserInputService.InputBegan:Connect(function(input, processed)
+BBConnections[#BBConnections + 1] = UserInputService.InputBegan:Connect(function(input, processed)
 	if processed then
 		return
 	end
@@ -1982,7 +1992,7 @@ UserInputService.InputBegan:Connect(function(input, processed)
 	end
 end)
 
-RunService.Heartbeat:Connect(function(dt)
+BBConnections[#BBConnections + 1] = RunService.Heartbeat:Connect(function(dt)
 	for i = #ExtraList, 1, -1 do
 		local state = ExtraList[i]
 		if state.Pelvis.Parent == nil then
@@ -2013,7 +2023,7 @@ local function JigglePhysics(NewParts) -- I've no idea what is happening here (D
 	BTTSpring.Speed = 10
 	BTTSpring.Damper = 0.1
 
-	RunService.Stepped:Connect(function(_, deltatime)
+	trackConn(RunService.Stepped:Connect(function(_, deltatime)
 		if LocalPlayer and LocalPlayer.Character and workspace.CurrentCamera then
 			local Camera = workspace.CurrentCamera
 			local HRP = LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
@@ -2040,7 +2050,7 @@ local function JigglePhysics(NewParts) -- I've no idea what is happening here (D
 					* CFrame.Angles(2 * math.rad(BTTSpring.Velocity), 0, 0)
 			end
 		end
-	end)
+	end))
 end
 
 local LocalGender = Settings.Gender == "male" and "male" or "female"
@@ -3312,7 +3322,7 @@ RunService:BindToRenderStep("BBMotion", Enum.RenderPriority.Last.Value, function
 
 end)
 
-UserInputService.InputBegan:Connect(function(input, processed)
+BBConnections[#BBConnections + 1] = UserInputService.InputBegan:Connect(function(input, processed)
 	if processed then
 		return
 	end
@@ -3662,7 +3672,7 @@ local function VerifyRigAndApply(instance, ApplyPhysics)
 		end
 		UpdateCharacter(instance)
 		if not isLocal and Settings.NakedEveryone ~= false then
-			instance.ChildAdded:Connect(function(child)
+			BBConnections[#BBConnections + 1] = instance.ChildAdded:Connect(function(child)
 				if child:IsA("Shirt") or child:IsA("Pants") then
 					task.defer(function()
 						if child and child.Parent then
@@ -3766,22 +3776,139 @@ end
 
 if game.GameId == 1359573625 then -- dw (Deuces)
 	local LiveFolder = workspace:WaitForChild("Live", math.huge)
-	LiveFolder.ChildAdded:Connect(VerifyRigAndApply)
+	BBConnections[#BBConnections + 1] = LiveFolder.ChildAdded:Connect(VerifyRigAndApply)
 
 	for _, child in ipairs(LiveFolder:GetChildren()) do
 		VerifyRigAndApply(child)
 	end
 
 	local NPCFolder = workspace:WaitForChild("NPCs", math.huge)
-	NPCFolder.ChildAdded:Connect(VerifyRigAndApply)
+	BBConnections[#BBConnections + 1] = NPCFolder.ChildAdded:Connect(VerifyRigAndApply)
 
 	for _, child in ipairs(NPCFolder:GetChildren()) do
 		VerifyRigAndApply(child, false)
 	end
 else -- other games (Deuces)
-	workspace.DescendantAdded:Connect(VerifyRigAndApply)
+	BBConnections[#BBConnections + 1] = workspace.DescendantAdded:Connect(VerifyRigAndApply)
 
 	for _, child in ipairs(workspace:GetDescendants()) do
 		VerifyRigAndApply(child)
 	end
 end
+
+local function BBSetKey(name, key)
+	local k
+	if typeof(key) == "EnumItem" then
+		k = key
+	elseif type(key) == "string" then
+		local ok, res = pcall(function()
+			return Enum.KeyCode[key]
+		end)
+		if ok then
+			k = res
+		end
+	end
+	if not k then
+		return
+	end
+	if name == "RaiseKey" then
+		RaiseKey = k
+	elseif name == "GenderKey" then
+		GenderKey = k
+	elseif name == "StyleKey" then
+		StyleKey = k
+	elseif name == "PantsKey" then
+		PantsKey = k
+	elseif name == "StrokeKey" then
+		StrokeKey = k
+	elseif name == "PoseKey" then
+		PoseKey = k
+	elseif name == "NutKey" then
+		NutKey = k
+	elseif name == "PullKey" then
+		PullKey = k
+	elseif name == "ShirtKey" then
+		ShirtKey = k
+	elseif name == "MissionaryKey" then
+		MissionaryKey = k
+	elseif name == "BlowjobKey" then
+		BlowjobKey = k
+	elseif name == "RideKey" then
+		RideKey = k
+	elseif name == "MissionaryPosKey" then
+		MissionaryPosKey = k
+	elseif name == "StandingKey" then
+		StandingKey = k
+	end
+	if Settings then
+		Settings[name] = k.Name
+	end
+end
+
+local function BBUnload()
+	pcall(function()
+		if ActiveMotion then
+			StopMotion()
+		end
+	end)
+	for model, record in pairs(CharacterRecords) do
+		if record.Extra then
+			pcall(RemoveExtra, record.Extra)
+			record.Extra = nil
+		end
+		if record.Rig then
+			pcall(function()
+				record.Rig:Destroy()
+			end)
+			record.Rig = nil
+			record.RigParts = nil
+		end
+		for _, hidden in ipairs(record.Hidden or {}) do
+			if hidden.Part and hidden.Part.Parent then
+				hidden.Part.Transparency = hidden.Transparency
+			end
+		end
+	end
+	for i = #ExtraList, 1, -1 do
+		pcall(RemoveExtra, ExtraList[i])
+	end
+	table.clear(CharacterRecords)
+	for _, c in ipairs(BBConnections) do
+		pcall(function()
+			c:Disconnect()
+		end)
+	end
+	table.clear(BBConnections)
+	pcall(function()
+		RunService:UnbindFromRenderStep("BBMotion")
+	end)
+	pcall(function()
+		RunService:UnbindFromRenderStep("BBFirstPerson")
+	end)
+	for _, n in ipairs(NippleRigs) do
+		if n.Nip then
+			pcall(function()
+				n.Nip:Destroy()
+			end)
+		end
+	end
+	table.clear(NippleRigs)
+end
+
+return {
+	SetKey = BBSetKey,
+	SetGender = SetGender,
+	SetStyle = SetStyle,
+	SetPose = SetPose,
+	SetPants = SetPants,
+	ToggleStroke = ToggleStroke,
+	Unload = BBUnload,
+	Settings = Settings,
+	Refresh = function()
+		for model in pairs(CharacterRecords) do
+			if model.Parent then
+				pcall(UpdateCharacter, model)
+			end
+		end
+	end,
+}
