@@ -1,7 +1,7 @@
 local Settings = ...
 	or { Collisions = false, Simulate_Physics_On_LocalPlayer_Only = false, ForceAllRigs = false, Only_Others = false }
 
-warn("[BB] build 2026-12-30-v35 nipples-tuned late-cloth-pull arms-render-ik")
+warn("[BB] build 2026-12-30-v36 nip-respawn arm-name-fallback nut-range")
 -- ForceAllRigs is basically forcing the changes on all humanoids that it finds
 
 --[[
@@ -232,7 +232,14 @@ local function ApplyRig(Model, R6)
 				nip.Parent = brst
 				nip.CFrame = brst.CFrame * off
 				table.insert(nipList, nip)
-				table.insert(NippleRigs, { Breast = brst, Nip = nip, Offset = off })
+				table.insert(NippleRigs, {
+					Breast = brst,
+					Nip = nip,
+					Offset = off,
+					Size = nip.Size,
+					Color = nipColor,
+					Shape = Enum.PartType.Ball,
+				})
 			end
 			NewParts.NipParts = nipList
 		end
@@ -925,6 +932,16 @@ local function collectArmJoints(Model)
 			elseif desc.Name == "Left Shoulder" or desc.Name == "LeftShoulder" then
 				side = -1
 			end
+			if side == nil then
+				local p1 = string.lower(desc.Part1.Name)
+				if not p1:find("lower") and not p1:find("hand") and (p1:find("arm") or p1:find("shoulder")) then
+					if p1:find("right") then
+						side = 1
+					elseif p1:find("left") then
+						side = -1
+					end
+				end
+			end
 			if side then
 				local upper = desc.Part1
 				local entry = {
@@ -938,6 +955,22 @@ local function collectArmJoints(Model)
 				}
 				local elbowName = side == 1 and "RightElbow" or "LeftElbow"
 				local elbow = upper:FindFirstChild(elbowName)
+				if not (elbow and elbow:IsA("Motor6D")) then
+					for _, ch in ipairs(upper:GetChildren()) do
+						if ch:IsA("Motor6D") and ch.Part1 and ch.Part1 ~= upper then
+							elbow = ch
+							break
+						end
+					end
+				end
+				if not (elbow and elbow:IsA("Motor6D")) then
+					for _, ch in ipairs(Model:GetDescendants()) do
+						if ch:IsA("Motor6D") and ch.Part0 == upper and ch.Part1 and ch ~= desc then
+							elbow = ch
+							break
+						end
+					end
+				end
 				if elbow and elbow:IsA("Motor6D") and elbow.Part1 then
 					entry.Elbow = elbow
 					entry.BaseElbowC0 = elbow.C0
@@ -1839,6 +1872,17 @@ local function ToggleStroke()
 	if extra.Stroking then
 		extra.LiftTarget = 1
 		pcall(refreshStrokeArms, extra)
+		local first = extra.ArmJoints and extra.ArmJoints[1]
+		warn(
+			"[BB] stroke arms="
+				.. tostring(#(extra.AllArms or {}))
+				.. " chosen="
+				.. tostring(first and (first.Joint and first.Joint.Name or "?") or "none")
+				.. " part="
+				.. tostring(first and first.Joint and first.Joint.Part1 and first.Joint.Part1.Name or "?")
+				.. " elbow="
+				.. tostring(first and first.Elbow and first.Elbow.Name or "none")
+		)
 		if extra.PantsOn then
 			pcall(function()
 				extra:DropPants()
@@ -2867,7 +2911,7 @@ UserInputService.InputBegan:Connect(function(input, processed)
 			else
 				local char = LocalPlayer.Character
 				local root = char and char:FindFirstChild("HumanoidRootPart")
-				local bestModel, bestRecord, bestDist = nil, nil, 30
+				local bestModel, bestRecord, bestDist = nil, nil, 12
 				if root then
 					for model, rec in pairs(CharacterRecords) do
 						if not rec.IsLocal and model.Parent then
@@ -2916,6 +2960,10 @@ RunService:BindToRenderStep("BBFirstPerson", Enum.RenderPriority.Last.Value, fun
 			end
 		end
 		local extra = record.Extra
+		if extra.Stroking and #extra.ArmJoints == 0 and (not extra.SecondTry or os.clock() - extra.SecondTry > 0.5) then
+			extra.SecondTry = os.clock()
+			pcall(refreshStrokeArms, extra)
+		end
 		local showArms = extra.Stroking or (ActiveMotion ~= nil)
 		if showArms and character then
 			for _, d in ipairs(character:GetDescendants()) do
@@ -2955,8 +3003,26 @@ RunService:BindToRenderStep("BBFirstPerson", Enum.RenderPriority.Last.Value, fun
 		end
 	end
 	for _, n in ipairs(NippleRigs) do
-		if n.Breast and n.Breast.Parent and n.Nip and n.Nip.Parent then
-			n.Nip.CFrame = n.Breast.CFrame * n.Offset
+		local brst = n.Breast
+		if brst and brst.Parent then
+			if not n.Nip or not n.Nip.Parent then
+				local nip = Instance.new("Part")
+				nip.Name = "Nip"
+				nip.Shape = n.Shape or Enum.PartType.Ball
+				nip.Size = n.Size or Vector3.new(0.12, 0.12, 0.09)
+				nip.Color = n.Color or Color3.fromRGB(200, 120, 130)
+				nip.Material = Enum.Material.SmoothPlastic
+				nip.Anchored = true
+				nip.CanCollide = false
+				nip.CanTouch = false
+				nip.CanQuery = false
+				nip.Massless = true
+				nip.Parent = brst
+				n.Nip = nip
+			end
+			n.Nip.CFrame = brst.CFrame * n.Offset
+			n.Nip.Transparency = brst.Transparency >= 0.95 and 1 or 0
+			n.Nip.LocalTransparencyModifier = 0
 		end
 	end
 end)
