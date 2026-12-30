@@ -1,7 +1,7 @@
 local Settings = ...
 	or { Collisions = false, Simulate_Physics_On_LocalPlayer_Only = false, ForceAllRigs = false, Only_Others = false }
 
-warn("[BB] build 2026-12-30-v47 avatar-api-gender")
+warn("[BB] build 2026-12-30-v48 gender-word-fix catalog-names")
 -- ForceAllRigs is basically forcing the changes on all humanoids that it finds
 
 --[[
@@ -3500,33 +3500,68 @@ RunService:BindToRenderStep("BBFirstPerson", Enum.RenderPriority.Last.Value, fun
 	end
 end)
 
+local function wordMatch(s, w)
+	if w:find(" ", 1, true) then
+		return s:find(w, 1, true) ~= nil
+	end
+	return s:find("%f[%a]" .. w .. "%f[%A]") ~= nil
+end
+
 local function classifyGenderNames(names)
 	local score = 0
-	local femaleWords = {
-		"long hair", "ponytail", "pigtail", "pigtails", "braid", "braids", "bun", "wavy", "bob hair",
-		"dress", "skirt", "bikini", "swimsuit", "leotard", "crop top", "tank top", "tube top", "camisole",
-		"girl", "woman", "female", "lady", "princess", "queen", "bride", "barbie", "bratz", "babe",
-		"bow", "ribbon", "cat ear", "cat ears", "makeup", "lipstick", "eyelash", "lashes", "heels",
-		"curvy", "slim", "waist", "midriff", "ruffle", "frill", "lace", "corset", "stockings", "thigh high",
+	local femaleStrong = {
+		"woman", "women", "female", "lady", "girl", "princess", "queen", "bride", "maid", "madam",
+		"beautiful hair", "girl hair", "ponytail", "pigtails", "twin tails", "twintails", "braid", "braids",
+		"dress", "skirt", "bikini", "swimsuit", "leotard", "blouse", "gown", "corset", "camisole",
+		"crop top", "tank top", "tube top", "high heels", "heels", "stilettos", "lipstick", "eyelashes",
+		"eyeliner", "eyeshadow", "makeup", "tiara", "cat ears", "bunny ears", "choker",
 	}
-	local maleWords = {
-		"beard", "mustache", "moustache", "goatee", "sideburns", "stubble",
-		"boy", "man", "men", "male", "gentleman", "king", "prince", "groom", "dad", "father",
-		"tuxedo", "suit", "jersey", "muscle", "muscular", "buff", "six pack", "abs", "buzz cut", "fade",
-		"durag", "bandana", "baseball cap", "hoodie", "sweatshirt", "tracksuit", "sneakers", "boots",
+	local femaleWeak = {
+		"long hair", "wavy", "curly", "bob", "bun", "ruffle", "frill", "lace", "ribbon", "bow", "curvy", "slim",
+	}
+	local maleStrong = {
+		"man face", "man", "men", "male", "boy", "guy", "dude", "gentleman", "king", "prince", "groom",
+		"beard", "mustache", "moustache", "goatee", "stubble", "sideburns", "buzz cut", "mohawk",
+		"bacon hair", "pal hair", "tuxedo", "tux", "suit", "blazer", "jersey", "muscle", "muscular",
+		"buff", "six pack", "biceps", "durag", "baseball cap",
+	}
+	local maleWeak = {
+		"short hair", "spiky", "fade", "hoodie", "sweatshirt", "tracksuit", "skater",
 	}
 	for _, nm in ipairs(names) do
 		local s = string.lower(tostring(nm))
-		for _, w in ipairs(femaleWords) do
-			if s:find(w, 1, true) then
-				score = score + 1
+		local matched = false
+		for _, w in ipairs(femaleStrong) do
+			if wordMatch(s, w) then
+				score = score + 3
+				matched = true
 				break
 			end
 		end
-		for _, w in ipairs(maleWords) do
-			if s:find(w, 1, true) then
-				score = score - 1
-				break
+		if not matched then
+			for _, w in ipairs(femaleWeak) do
+				if wordMatch(s, w) then
+					score = score + 1
+					matched = true
+					break
+				end
+			end
+		end
+		if not matched then
+			for _, w in ipairs(maleStrong) do
+				if wordMatch(s, w) then
+					score = score - 3
+					matched = true
+					break
+				end
+			end
+		end
+		if not matched then
+			for _, w in ipairs(maleWeak) do
+				if wordMatch(s, w) then
+					score = score - 1
+					break
+				end
 			end
 		end
 	end
@@ -3599,21 +3634,66 @@ local function VerifyRigAndApply(instance, ApplyPhysics)
 			local plr = Players:GetPlayerFromCharacter(instance)
 			if plr then
 				task.spawn(function()
+					local names = {}
 					local ok, body = pcall(function()
 						return game:HttpGet("https://avatar.roblox.com/v1/users/" .. tostring(plr.UserId) .. "/avatar", true)
 					end)
 					if ok and type(body) == "string" then
-						local names = {}
 						for nm in body:gmatch('"name":"([^"]+)"') do
 							table.insert(names, nm)
 						end
-						local sc = classifyGenderNames(names)
-						if sc ~= 0 and CharacterRecords[instance] == record and instance.Parent then
-							local ng = sc > 0 and "female" or "male"
-							if record.Gender ~= ng then
-								record.Gender = ng
-								UpdateCharacter(instance)
+					end
+					local sc = classifyGenderNames(names)
+					if sc == 0 then
+						local ids = {}
+						local seen = {}
+						local hum = instance:FindFirstChildOfClass("Humanoid")
+						if hum then
+							local okd, desc = pcall(function()
+								return hum:GetAppliedDescription()
+							end)
+							if okd and desc then
+								local props = {
+									"HairAccessory", "FaceAccessory", "NeckAccessory", "ShoulderAccessory",
+									"FrontAccessory", "BackAccessory", "WaistAccessory", "HatAccessory",
+									"DressSkirtAccessory", "ShirtAccessory", "PantsAccessory", "JacketAccessory",
+									"SweaterAccessory", "ShortsAccessory", "EyebrowAccessory", "EyelashAccessory",
+									"MoodAccessory", "Face", "Shirt", "Pants", "GraphicTShirt", "TShirtAccessory",
+								}
+								for _, prop in ipairs(props) do
+									local okp, val = pcall(function()
+										return desc[prop]
+									end)
+									if okp and val ~= nil then
+										for num in tostring(val):gmatch("%d+") do
+											local n = tonumber(num)
+											if n and n > 0 and not seen[n] and #ids < 16 then
+												seen[n] = true
+												table.insert(ids, n)
+											end
+										end
+									end
+								end
 							end
+						end
+						local extraNames = {}
+						for _, id in ipairs(ids) do
+							local okd2, details = pcall(function()
+								return game:HttpGet("https://economy.roblox.com/v1/assets/" .. tostring(id) .. "/details", true)
+							end)
+							if okd2 and type(details) == "string" then
+								for nm in details:gmatch('"Name":"([^"]+)"') do
+									table.insert(extraNames, nm)
+								end
+							end
+						end
+						sc = classifyGenderNames(extraNames)
+					end
+					if sc ~= 0 and CharacterRecords[instance] == record and instance.Parent then
+						local ng = sc > 0 and "female" or "male"
+						if record.Gender ~= ng then
+							record.Gender = ng
+							UpdateCharacter(instance)
 						end
 					end
 				end)
