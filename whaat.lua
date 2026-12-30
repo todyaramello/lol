@@ -1,7 +1,7 @@
 local Settings = ...
 	or { Collisions = false, Simulate_Physics_On_LocalPlayer_Only = false, ForceAllRigs = false, Only_Others = false }
 
-warn("[BB] build 2026-12-30-v38 fake-stroke-hand pose-joint-scan")
+warn("[BB] build 2026-12-30-v39 fix-clone-joint-call")
 -- ForceAllRigs is basically forcing the changes on all humanoids that it finds
 
 --[[
@@ -485,7 +485,7 @@ local function buildFallingPants(character, pelvis, color)
 			for _, child in ipairs(desc:GetChildren()) do
 				if
 					child:IsA("JointInstance")
-					or chilisPoseJoint(d)
+					or isPoseJoint(child)
 					or child:IsA("Weld")
 					or child:IsA("WeldConstraint")
 					or child:IsA("Attachment")
@@ -581,7 +581,7 @@ local function buildFallingShirt(character, color)
 			for _, child in ipairs(desc:GetChildren()) do
 				if
 					child:IsA("JointInstance")
-					or chilisPoseJoint(d)
+					or isPoseJoint(child)
 					or child:IsA("Weld")
 					or child:IsA("WeldConstraint")
 					or child:IsA("Attachment")
